@@ -1,0 +1,23 @@
+{
+  "permissions": {
+    "allow": [
+      "Skill(deck-brief)",
+      "Skill(deck-logic)",
+      "Skill(deck-research)",
+      "Skill(deck-figure)",
+      "Skill(deck-design)",
+      "Skill(deck-build)",
+      "Skill(deck-review)",
+      "Bash(make test)",
+      "Bash(make lint)",
+      "Bash(make validate:*)",
+      "Bash(make structure:*)",
+      "Bash(make deck-build:*)",
+      "Bash(make deck-lint:*)",
+      "Bash(python -m tools.profile:*)"
+    ],
+    "deny": [],
+    "ask": []
+  },
+  "hooks": {}
+}
