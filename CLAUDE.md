@@ -22,6 +22,10 @@
 
 ## ディレクトリ構成
 
+パス: `/Users/yumatsuh/Desktop/slides/slidekit`
+リモート: `https://github.com/Yumatsuhashi/slidekit.git`
+作業ブランチは `develop`。**`main` に直接 push しない。**
+
 ```
 slidekit/
 ├── scripts/{init.sh,update.sh}   # プロジェクトへの注入・更新
