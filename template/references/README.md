@@ -5,11 +5,13 @@
 ```
 references/
 ├── master.pptx          スライドマスター
-├── exemplar/            お手本デッキ
-│   ├── deck.pptx
-│   └── p12.png          ★PNG 書き出しも一緒に置く
-└── design-tokens.yaml   色・フォント・座標
+└── exemplar/            お手本デッキ
+    ├── deck.pptx
+    └── p12.png          ★PNG 書き出しも一緒に置く
 ```
+
+**設定はここには置きません。** 色・フォント・座標は
+`instructions/02-format.md` の yaml ブロックにあります。
 
 ## PNG も置いてください
 
@@ -24,11 +26,11 @@ Claude は **pptx の見た目を見られません**（座標や文字は読め
 | どこ | 何を置くか |
 |---|---|
 | `references/` | 見せ方のお手本。マスター、デザインの基準 |
-| `decks/<名前>/input/` | 中身の材料。Excel、PDF、既存 pptx、設計メモ |
-| `decks/<名前>/input/figures/` | 手描きラフ、ホワイトボードの写真 |
+| `decks/<名前>/input/` | スライドに載せたい内容（資料本体） |
+| `decks/<名前>/input/figures/` | スライドに載せる画像 |
 
 ## 空でも動きます
 
-何も置かなくても `make deck-build` は通ります。profile の既定値で生成されます。
+何も置かなくても `make deck-build` は通ります。
 
 詳しくは `docs/reference-assets.md`。

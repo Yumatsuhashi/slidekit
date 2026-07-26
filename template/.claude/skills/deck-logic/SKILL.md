@@ -1,58 +1,58 @@
 ---
 name: deck-logic
-description: 途中まで組んだ構成の続きを提案し、論理の穴を指摘して詰めるスキル。さらに合意した構成を 02-slides.yaml に落とす。/deck-outline と /deck-structure の実行時に使用。
-allowed-tools: Read, Write, Edit, Bash, Glob, Grep, AskUserQuestion
+description: 途中まで組んだ構成の続きを2案提案するスキル。/deck-outline の実行時、および「この先どう並べるか迷っている」と言われた時に使用。
+allowed-tools: Read, Write, Edit, Bash, Glob, AskUserQuestion
 ---
 
 # deck-logic スキル
 
-2つの役割を持つ。
+**構成の続きを2案出す。** それだけ。
 
-| 使われ方 | やること | 出力 |
-|---|---|---|
-| `/deck-outline` | **続きを提案する**・論理の穴を指摘する | 合意した構成（`brief/02-outline.md` を更新） |
-| `/deck-structure` | 合意した構成を機械可読にする | `output/02-slides.yaml` と `01-structure.md` |
+論理の穴を見るのは `deck-check`、スライドに割るのは `deck-split`、
+文言を詰めるのは `deck-write` の仕事。
+
+## このスキルが呼ばれるのは限られた場面だけ
+
+自分で話の流れが決まっているなら不要。使うのは「途中まで書いたが、
+その先をどう並べるか迷っている」ときだけ。
 
 ## 一番大事な原則
 
-**`/deck-outline` は批評だけで終わらせない。必ず続きを提案する。**
+**同じ内容を違う順で並べた2案を出す。** 内容を変えると比較にならない。
 
-ユーザーは「途中まで考えたものの続きを一緒に練りたい」からこれを呼んでいる。
-穴を指摘されるだけでは前に進まない。**穴の指摘は副産物で、主たる仕事は
-「その先どう並べるか」を2案出すこと。**
+そして**推奨を1つ挙げて理由を言う。** 選択肢を並べるだけは判断を丸投げしている。
+判断の根拠は `brief/01-brief.md` の聞き手と持ち帰りに置く。
 
-## 前提条件
+## 出力の形
 
-- `brief/01-brief.md` と `brief/02-outline.md` があること（無ければ `/deck-brief` へ）
-- `deck.profile` が決まっていること
+```
+あなたの構成は 3枚目まで組み上がっています。
+その先を2案作りました。
 
-## profile の読み方
+案A: 書いた順（仕組み → 直したこと → まとめ）
+  4  イメージはレイヤの積み重ね
+  5  依存の定義だけ先に COPY した
+  6  変わりにくいものを先に置く
+  → 自分が調べた順なので話しやすい
 
-storyline も本文量の上限も profile から取る。決め打ちしない。
+案B: 読み手の疑問順
+  4  じゃあ何を直せばいいのか      ← 聞き手が2枚目で浮かべる疑問
+  5  イメージはレイヤの積み重ね（なぜ効くのか）
+  6  変わりにくいものを先に置く
+  → 「で、どうすればいいの？」を先に潰せる
 
-```bash
-python -m tools.profile show <profile名>
+聞き手が「自分の Dockerfile を直したい」人なら案Bを推します。
+どちらで進めますか？
 ```
 
-## 合意前に output/ を書かない
+## やってはいけないこと
 
-`/deck-outline` は `brief/02-outline.md` までしか触らない。
-`output/02-slides.yaml` を作るのは `/deck-structure`、つまり構成に合意した後。
+- 案を3つ以上出す
+- 推奨を言わずに「どちらがよいですか」と丸投げする
+- `decisions.md` に書かれた捨てた案を蒸し返す（理由が書かれているはず）
+- `output/` に書く。**それは `/deck-split` の仕事**
 
-合意していない構成を YAML にすると、後続の工程がそれを確定事項として扱う。
+## 合意したら
 
-## 検証は必ず走らせる
-
-`/deck-structure` で YAML を書いたら、報告する前に必ず:
-
-```bash
-make validate DECK=<デッキ名>
-make structure DECK=<デッキ名>
-```
-
-ERROR が出た状態で「できました」と言わない。
-
-## 詳細ガイド
-
-続きの出し方、穴の検出観点、YAML への落とし方は `./guide.md` を読むこと。
-`02-slides.yaml` の書き方は `./template.md` にある。
+- `brief/02-outline.md` に構成を書く
+- `decisions.md` に採用した理由と捨てた案を追記する

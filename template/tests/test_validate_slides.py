@@ -1,14 +1,17 @@
 """validate_slides の検証。
 
-計画の合格条件「同じ slides.yaml で deck.profile を切り替えると結果が変わる」を
-ここで固定する。個別のルールは profile 側にあり、ツールにハードコードされて
-いないことを、意図的に壊す逆テストで確かめる。
+## このテストの主眼
+
+**「自分の頭の流れで書いたものが落ちないこと」を守る。**
+
+以前は storyline という決められた話の型を持っていて、そこから外れると ERROR で
+弾いていた。それをやめたので、ここでは「外れても落ちない」ことを確かめる。
+逆に、人が `instructions/02-format.md` の `rules:` で明示的に弾くと決めた数値は
+落ちることを確かめる。
 """
 
 from __future__ import annotations
 
-import copy
-import shutil
 from pathlib import Path
 
 import pytest
@@ -16,43 +19,9 @@ import yaml
 
 from tools.validate_slides import ERROR, WARNING, ValidationError, validate_deck
 
-FIXTURE_DECK = Path(__file__).resolve().parent / "fixtures" / "decks" / "technical-ok"
 
-
-@pytest.fixture
-def deck(tmp_path: Path, real_profiles_dir: Path):
-    """フィクスチャのデッキをコピーし、書き換えて検証できるようにする。"""
-    target = tmp_path / "deck"
-    shutil.copytree(FIXTURE_DECK, target)
-    slides_path = target / "output" / "02-slides.yaml"
-
-    class Deck:
-        path = target
-
-        def load(self) -> dict:
-            return yaml.safe_load(slides_path.read_text(encoding="utf-8"))
-
-        def save(self, data: dict) -> None:
-            slides_path.write_text(
-                yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8"
-            )
-
-        def mutate(self, fn) -> None:
-            data = self.load()
-            fn(data)
-            self.save(data)
-
-        def write_evidence(self, entries: list[dict]) -> None:
-            research = target / "research"
-            research.mkdir(exist_ok=True)
-            (research / "evidence.yaml").write_text(
-                yaml.safe_dump(entries, allow_unicode=True, sort_keys=False), encoding="utf-8"
-            )
-
-        def run(self):
-            return validate_deck(target, real_profiles_dir)
-
-    return Deck()
+def run(deck):
+    return validate_deck(deck.path, deck.project_root)
 
 
 def codes(report, severity: str | None = None) -> list[str]:
@@ -61,272 +30,208 @@ def codes(report, severity: str | None = None) -> list[str]:
 
 class TestHappyPath:
     def test_フィクスチャは指摘ゼロで通る(self, deck):
-        report = deck.run()
+        report = run(deck)
         assert report.findings == []
         assert report.ok() is True
 
     def test_スライド数を数えている(self, deck):
-        assert deck.run().slide_count == 7
+        assert run(deck).slide_count == 6
 
 
-class TestProfileSwitching:
-    """profile 機構が効いていることの証明。"""
+class TestFlexibility:
+    """★ここが今回の主眼。決められた型から外れても落ちないこと。"""
 
-    def test_profileを変えるだけで結果が変わる(self, deck):
-        before = deck.run()
-        assert before.ok() is True
+    def test_見出しを自由に書いても通る(self, deck):
+        deck.mutate(lambda d: d["slides"][0].update(stage="まったく独自の段の名前"))
+        assert run(deck).ok() is True
 
-        deck.mutate(lambda d: d["deck"].update(profile="consulting"))
-        after = deck.run()
+    def test_stageが無くても通る(self, deck):
+        deck.mutate(lambda d: [s.pop("stage", None) for s in d["slides"]])
+        assert run(deck).ok() is True
 
-        assert after.ok() is False
-        # consulting だけが要求するフィールドで落ちている
-        assert "required_field" in codes(after, ERROR)
-        messages = " ".join(f.message for f in after.errors)
-        for required_only_in_consulting in ("subtitle", "facts", "logic", "source", "notes"):
-            assert required_only_in_consulting in messages
+    def test_同じstageが何度出てきても通る(self, deck):
+        deck.mutate(lambda d: [s.update(stage="ぜんぶ同じ") for s in d["slides"]])
+        assert run(deck).ok() is True
 
-    def test_技術資料の前提フィールドはコンサルでは未知扱いになる(self, deck):
-        deck.mutate(lambda d: d["deck"].update(profile="consulting"))
-        report = deck.run()
-        unknown = [f for f in report.findings if f.code == "unknown_field"]
-        assert any("prerequisites" in f.message for f in unknown)
+    def test_話の順番が行き来しても通る(self, deck):
+        def mutate(data):
+            slides = data["slides"]
+            slides[0], slides[4] = slides[4], slides[0]
 
-    def test_stageがprofileに合わないことを検出する(self, deck):
-        deck.mutate(lambda d: d["deck"].update(profile="consulting"))
-        report = deck.run()
-        assert "stage_profile_mismatch" in codes(report, WARNING)
-        # stage は付いているのに「付いていない」と言わないこと
-        assert "no_stage_tagged" not in codes(report)
+        deck.mutate(mutate)
+        assert run(deck).ok() is True
+
+    def test_地図の再掲が無くても通る(self, deck):
+        deck.mutate(lambda d: [s.pop("map_recall", None) for s in d["slides"]])
+        assert run(deck).ok() is True
+
+    def test_出典が無くても通る(self, deck):
+        deck.mutate(lambda d: [s.pop("source", None) for s in d["slides"]])
+        assert run(deck).ok() is True
+
+    def test_体言止めのタイトルでも通る(self, deck):
+        deck.mutate(lambda d: d["slides"][0].update(title="コンテナの仕組み"))
+        assert run(deck).ok() is True
+
+    def test_1枚だけのデッキでも通る(self, deck):
+        deck.mutate(lambda d: d.__setitem__("slides", d["slides"][:1]))
+        assert run(deck).ok() is True
 
 
-class TestRequiredFields:
-    def test_前提を消すと落ちる(self, deck):
-        deck.mutate(lambda d: d["slides"][1].pop("prerequisites"))
-        report = deck.run()
+class TestRulesFromInstructions:
+    """人が rules: で弾くと決めた数値は落ちる。"""
+
+    def test_必須フィールドが空だと落ちる(self, deck):
+        deck.mutate(lambda d: d["slides"][0].pop("key_message"))
+        report = run(deck)
         assert not report.ok()
         assert any(
-            f.code == "required_field" and f.slide_no == 2 and "prerequisites" in f.message
+            f.code == "required_field" and f.slide_no == 1 and "key_message" in f.message
             for f in report.errors
         )
 
     def test_空文字も欠落として扱う(self, deck):
         deck.mutate(lambda d: d["slides"][0].update(key_message=""))
-        assert "required_field" in codes(deck.run(), ERROR)
+        assert "required_field" in codes(run(deck), ERROR)
 
+    def test_タイトルが長すぎると落ちる(self, deck):
+        deck.mutate(lambda d: d["slides"][0].update(title="あ" * 41))
+        assert "title_too_long" in codes(run(deck), ERROR)
 
-class TestBodyRules:
-    def test_bulletを増やしすぎると落ちる(self, deck):
-        # technical の上限は 5 本
-        deck.mutate(lambda d: d["slides"][1].update(body=[f"項目{i}" for i in range(6)]))
-        report = deck.run()
-        assert "too_many_bullets" in codes(report, ERROR)
+    def test_bulletが多すぎると落ちる(self, deck):
+        deck.mutate(lambda d: d["slides"][0].update(body=[f"項目{i}" for i in range(5)]))
+        assert "too_many_bullets" in codes(run(deck), ERROR)
 
     def test_上限ちょうどは通る(self, deck):
-        deck.mutate(lambda d: d["slides"][1].update(body=[f"項目{i}" for i in range(5)]))
-        assert "too_many_bullets" not in codes(deck.run())
+        deck.mutate(lambda d: d["slides"][0].update(body=[f"項目{i}" for i in range(4)]))
+        assert "too_many_bullets" not in codes(run(deck))
 
     def test_bulletが長すぎると落ちる(self, deck):
-        deck.mutate(lambda d: d["slides"][1].update(body=["あ" * 61]))
-        assert "bullet_too_long" in codes(deck.run(), ERROR)
+        deck.mutate(lambda d: d["slides"][0].update(body=["あ" * 51]))
+        assert "bullet_too_long" in codes(run(deck), ERROR)
 
-    def test_bulletの行数超過を検出する(self, deck):
-        deck.mutate(lambda d: d["slides"][1].update(body=["1行目\n2行目\n3行目"]))
-        assert "bullet_too_many_lines" in codes(deck.run(), ERROR)
 
-    def test_コードを許さないprofileではコードが落ちる(self, deck):
-        def mutate(data):
-            data["deck"]["profile"] = "consulting"
-            data["slides"][0]["code"] = {"lang": "python", "content": "print(1)"}
+class TestRulesAreEditable:
+    """★rules を書き換えると検証結果が変わる。設定が人の手にあることの証明。"""
 
-        deck.mutate(mutate)
-        assert "code_not_allowed" in codes(deck.run(), ERROR)
+    def test_上限を下げると通っていたものが落ちる(self, deck):
+        deck.mutate(lambda d: d["slides"][0].update(body=["あ", "い", "う"]))
+        assert run(deck).ok() is True
 
-    def test_コードを許すprofileでは通る(self, deck):
+        deck.set_rule("max_bullets", 2)
+        assert "too_many_bullets" in codes(run(deck), ERROR)
+
+    def test_タイトルの上限を下げると落ちる(self, deck):
+        assert run(deck).ok() is True
+        deck.set_rule("title_max_chars", 5)
+        assert "title_too_long" in codes(run(deck), ERROR)
+
+    def test_必須を増やすと落ちる(self, deck):
+        deck.set_rule("required_fields", "[title, key_message, source]")
+        report = run(deck)
+        assert any("source" in f.message for f in report.errors)
+
+    def test_yamlブロックが無くても既定値で動く(self, deck):
+        deck.drop_yaml_block()
+        report = run(deck)
+        assert report.ok() is True
+        # 黙って既定値を使わず、必ず人に伝える
+        assert any("既定値" in note for note in report.notes)
+
+
+class TestImages:
+    """画像が無くても弾かない。まだ用意していないスライドがあるのは普通。"""
+
+    def test_画像が無くても落ちない(self, deck):
         deck.mutate(
-            lambda d: d["slides"][0].update(code={"lang": "python", "content": "print(1)"})
+            lambda d: d["slides"][0].update(image={"path": "input/figures/none.png"})
         )
-        assert "code_not_allowed" not in codes(deck.run())
+        report = run(deck)
+        assert report.ok() is True
+        assert "image_missing" in codes(report, WARNING)
+
+    def test_実在する画像は何も言われない(self, deck):
+        assert "image_missing" not in codes(run(deck))
+
+    def test_パスはデッキ基準で解決される(self, deck):
+        # build_pptx と同じ基準であること。ずれると「validate は通るのに
+        # 画像が入らない」という分かりにくい事故になる
+        image = deck.load()["slides"][1]["image"]
+        assert (deck.path / image["path"]).is_file()
 
 
-class TestTitleRules:
-    def test_長すぎるタイトルは落ちる(self, deck):
-        deck.mutate(lambda d: d["slides"][0].update(title="あ" * 41))
-        assert "title_too_long" in codes(deck.run(), ERROR)
-
-    def test_技術資料では体言止めを咎めない(self, deck):
-        deck.mutate(lambda d: d["slides"][0].update(title="アーキテクチャ全体像"))
-        assert "title_not_assertive" not in codes(deck.run())
-
-    def test_コンサルでは体言止めを警告する(self, deck):
-        def mutate(data):
-            data["deck"]["profile"] = "consulting"
-            data["slides"][0]["title"] = "類似企業比較"
-
-        deck.mutate(mutate)
-        report = deck.run()
-        assert "title_not_assertive" in codes(report, WARNING)
-        # 推定なので ERROR にはしない
-        assert "title_not_assertive" not in codes(report, ERROR)
-
-    def test_言い切っていれば警告しない(self, deck):
-        def mutate(data):
-            data["deck"]["profile"] = "consulting"
-            data["slides"][0]["title"] = "A社はB社対比で収益性が高い"
-
-        deck.mutate(mutate)
-        not_assertive = [f for f in deck.run().findings if f.code == "title_not_assertive"]
-        assert not any(f.slide_no == 1 for f in not_assertive)
+class TestUnknownFields:
+    def test_知らないキーは警告する(self, deck):
+        deck.mutate(lambda d: d["slides"][0].update(typo_key="x"))
+        report = run(deck)
+        assert "unknown_field" in codes(report, WARNING)
+        # 警告なので通る
+        assert report.ok() is True
 
 
-class TestMapRecall:
-    """technical の肝。地図を渡した後は毎回どこの話か再掲させる。"""
+class TestFailureModes:
+    def test_ファイルが無ければ例外(self, tmp_path: Path):
+        with pytest.raises(ValidationError, match="ありません"):
+            validate_deck(tmp_path)
 
-    def test_地図の後で再掲を消すと落ちる(self, deck):
-        deck.mutate(lambda d: d["slides"][3].pop("map_recall"))
-        report = deck.run()
-        assert any(
-            f.code == "map_recall_missing" and f.slide_no == 4 for f in report.errors
+    def test_スキーマ違反は個別チェックより先に報告される(self, deck):
+        deck.mutate(lambda d: d["slides"][0].pop("title"))
+        assert "schema" in codes(run(deck), ERROR)
+
+    def test_YAMLが壊れていれば例外(self, deck):
+        (deck.path / "output" / "02-slides.yaml").write_text(
+            "deck: [壊れた\n", encoding="utf-8"
         )
+        with pytest.raises(ValidationError, match="壊れて"):
+            run(deck)
 
-    def test_地図より前のスライドには要求しない(self, deck):
-        # 1枚目は「これは何か」で map_stage より前
-        report = deck.run()
-        assert "map_recall_missing" not in codes(report)
-
-    def test_map_recallを要求しないprofileでは咎めない(self, deck):
-        def mutate(data):
-            data["deck"]["profile"] = "lt"
-            for slide in data["slides"]:
-                slide.pop("map_recall", None)
-
-        deck.mutate(mutate)
-        assert "map_recall_missing" not in codes(deck.run())
-
-
-class TestConclusionFirst:
-    def test_結論が無いコンサルデッキは落ちる(self, deck):
-        deck.mutate(lambda d: d["deck"].update(profile="consulting"))
-        assert "conclusion_missing" in codes(deck.run(), ERROR)
-
-    def test_結論が後ろすぎると落ちる(self, deck):
-        def mutate(data):
-            data["deck"]["profile"] = "consulting"
-            for slide in data["slides"]:
-                slide["stage"] = "答えを支える柱"
-            data["slides"][5]["stage"] = "エグゼクティブサマリー（結論を全部言う）"
-
-        deck.mutate(mutate)
-        report = deck.run()
-        assert any(f.code == "conclusion_too_late" for f in report.errors)
-
-    def test_結論が前方にあれば通る(self, deck):
-        def mutate(data):
-            data["deck"]["profile"] = "consulting"
-            for slide in data["slides"]:
-                slide["stage"] = "答えを支える柱"
-            data["slides"][1]["stage"] = "エグゼクティブサマリー（結論を全部言う）"
-
-        deck.mutate(mutate)
-        assert "conclusion_too_late" not in codes(deck.run())
-
-
-class TestEvidence:
-    def _to_consulting_slide(self, data, evidence_ref: str | None):
-        """1枚だけコンサルの必須を満たすスライドにする。"""
-        fact = {"claim": "売上の約29%を占める", "value": "29%", "as_of": "2024年3月期"}
-        if evidence_ref is not None:
-            fact["evidence"] = evidence_ref
-        data["deck"]["profile"] = "consulting"
-        data["slides"] = [
-            {
-                "stage": "エグゼクティブサマリー（結論を全部言う）",
-                "title": "A社はB社対比で収益性が高い",
-                "subtitle": "セグメント別に見ると差が明確である",
-                "key_message": "収益性の差は事業構成の差から来ている",
-                "facts": [fact],
-                "logic": {"what": "差がある", "why": "構成が違う", "how": "整理する"},
-                "source": "有価証券報告書",
-                "notes": "連結ベース",
-            }
-        ]
-
-    def test_出典IDが無いと落ちる(self, deck):
-        deck.mutate(lambda d: self._to_consulting_slide(d, None))
-        assert "evidence_missing" in codes(deck.run(), ERROR)
-
-    def test_出典IDが解決できないと落ちる(self, deck):
-        deck.mutate(lambda d: self._to_consulting_slide(d, "ev-999"))
-        deck.write_evidence([{"id": "ev-001", "claim": "別のこと", "confidence": "high"}])
-        report = deck.run()
-        assert "evidence_unresolved" in codes(report, ERROR)
-
-    def test_出典IDが解決できれば通る(self, deck):
-        deck.mutate(lambda d: self._to_consulting_slide(d, "ev-001"))
-        deck.write_evidence(
-            [{"id": "ev-001", "claim": "売上の約29%", "confidence": "high"}]
-        )
-        assert not codes(deck.run(), ERROR)
-
-    def test_出典が弱いと警告する(self, deck):
-        # consulting は min_confidence: medium
-        deck.mutate(lambda d: self._to_consulting_slide(d, "ev-001"))
-        deck.write_evidence([{"id": "ev-001", "claim": "推定値", "confidence": "low"}])
-        assert "evidence_weak" in codes(deck.run(), WARNING)
-
-    def test_出典を求めないprofileでは何も言わない(self, deck):
-        # technical のまま facts を出典なしで足しても落ちない
-        deck.mutate(
-            lambda d: d["slides"][0].update(facts=[{"claim": "出典のない主張"}])
-        )
-        report = deck.run()
-        assert "evidence_missing" not in codes(report)
-        assert "evidence_unresolved" not in codes(report)
-
-
-class TestStoryline:
-    def test_storylineにない段は落ちる(self, deck):
-        deck.mutate(lambda d: d["slides"][0].update(stage="存在しない段"))
-        assert "unknown_stage" in codes(deck.run(), ERROR)
-
-    def test_段が抜けていると警告する(self, deck):
-        deck.mutate(lambda d: d.__setitem__("slides", d["slides"][:2]))
-        assert "storyline_gap" in codes(deck.run(), WARNING)
-
-    def test_順序が前後すると警告する(self, deck):
-        def mutate(data):
-            slides = data["slides"]
-            slides[1], slides[4] = copy.deepcopy(slides[4]), copy.deepcopy(slides[1])
-
-        deck.mutate(mutate)
-        assert "storyline_unordered" in codes(deck.run(), WARNING)
+    def test_廃止したprofileキーは弾く(self, deck):
+        deck.mutate(lambda d: d.__setitem__("profile", "technical"))
+        assert "schema" in codes(run(deck), ERROR)
 
 
 class TestStrictMode:
     def test_警告のみならstrictでなければ合格(self, deck):
-        deck.mutate(lambda d: d.__setitem__("slides", d["slides"][:2]))
-        report = deck.run()
+        deck.mutate(
+            lambda d: d["slides"][0].update(image={"path": "input/figures/none.png"})
+        )
+        report = run(deck)
         assert not report.errors
         assert report.ok() is True
         assert report.ok(strict=True) is False
 
 
-class TestFailureModes:
-    def test_ファイルが無ければ例外(self, tmp_path, real_profiles_dir):
-        with pytest.raises(ValidationError, match="ありません"):
-            validate_deck(tmp_path, real_profiles_dir)
+class TestFixtureIntent:
+    """フィクスチャが「型から外れている」ことを固定する。
 
-    def test_profile未指定は例外(self, deck):
-        deck.mutate(lambda d: d["deck"].pop("profile"))
-        with pytest.raises(ValidationError):
-            deck.run()
+    ここが崩れると、柔軟化のテストが意味を失う。
+    """
 
-    def test_存在しないprofileは例外(self, deck):
-        deck.mutate(lambda d: d["deck"].update(profile="ないやつ"))
-        with pytest.raises(ValidationError, match="見つかりません"):
-            deck.run()
+    def test_フィクスチャは意図的に型から外れている(self, deck):
+        data = deck.load()
+        stages = [s.get("stage") for s in data["slides"]]
 
-    def test_スキーマ違反は個別チェックより先に報告される(self, deck):
-        deck.mutate(lambda d: d["slides"][0].pop("title"))
-        report = deck.run()
-        assert "schema" in codes(report, ERROR)
+        # 「ハマったところ」が仕組みの説明より前に来ている
+        assert stages.index("ハマったところ") < stages.index("仕組み")
+        # 地図の再掲を使っていない
+        assert all("map_recall" not in s for s in data["slides"])
+        # 出典を書いていない
+        assert all("source" not in s for s in data["slides"])
+        # それでも通る
+        assert run(deck).ok() is True
+
+    def test_資料本体が同梱されている(self, deck):
+        notes = deck.path / "input" / "notes.md"
+        assert notes.is_file()
+        # 画像記法が入っていること（/deck-split が拾う対象）
+        assert "![](figures/" in notes.read_text(encoding="utf-8")
+
+    def test_YAMLの画像が資料の記法と対応している(self, deck):
+        notes = (deck.path / "input" / "notes.md").read_text(encoding="utf-8")
+        data = yaml.safe_load(
+            (deck.path / "output" / "02-slides.yaml").read_text(encoding="utf-8")
+        )
+        used = {s["image"]["path"] for s in data["slides"] if s.get("image")}
+        assert used
+        for path in used:
+            assert Path(path).name in notes

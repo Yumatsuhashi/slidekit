@@ -27,20 +27,20 @@ Round N
 | ファイル | 中身 |
 |---|---|
 | `decks/<名前>/research/notes.md` | ラウンドごとの調査ログ（追記していく） |
-| `decks/<名前>/research/evidence.yaml` | 出典台帳。`slides[].facts[].evidence` から参照される |
+| `decks/<名前>/research/evidence.yaml` | 出典台帳。**あなたが後から辿るためのもの**。スライドからは参照されない |
 
 ## この工程が必要かどうか
 
-profile が出典を要求しているかで変わる。
+**自分が学んだことを話すだけなら要らない。** 飛ばしてよい。
 
-```bash
-python -m tools.profile show <profile名> | grep -A2 '^evidence:'
-```
+使うのは以下のとき。
 
-- `required: true`（consulting）… 必須。数値に出典が無いと `make validate` が落ちる
-- `required: false`（technical / lt）… 外部仕様やベンチマークを引くときだけ
+- 外部の仕様やドキュメントを引いて裏を取りたい
+- **自分の理解が合っているか確かめたい**（学習メモを持ち込んだとき）
+- 数値を載せるので出典を控えておきたい
 
-technical で自分が作ったものを説明するだけなら、この工程は飛ばしてよい。
+出典の有無を機械が弾くことはない。`instructions/05-final-check.md` に
+「出典が入っているか」と書いてあれば、`/deck-build` の最終チェックで見る。
 
 ## 数値には必ず3点セットを付ける
 

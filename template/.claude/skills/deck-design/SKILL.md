@@ -1,53 +1,60 @@
 ---
 name: deck-design
-description: 参考資料のお手本に色・フォント・座標を寄せ、design-tokens.yaml と作図指示をまとめるスキル。/deck-design の実行時、および見た目を調整したい時に使用。
-allowed-tools: Read, Write, Edit, Bash, Glob
+description: 見た目の設定を読み、お手本と見比べて直す箇所を提案するスキル。設定は書き換えない。/deck-design の実行時、および「見た目を調整したい」と言われた時に使用。
+allowed-tools: Read, Bash, Glob
 ---
 
 # deck-design スキル
 
-見た目のルールを `references/design-tokens.yaml` の1箇所に集める。
-スライドごとに位置や色をずらせる余地は作らない。**全ページで同じ位置に同じ部品が
-あること**が、資料が整って見える理由のほぼ全てだから。
+**設定を書き換えない。提案するだけ。**
 
-## 前提条件
+フォント・色・座標は `instructions/02-format.md` の yaml ブロックにある。
+あれは人のものなので、Claude は読むだけ。
 
-- `output/02-slides.yaml` があること
-
-## 入力になるもの
-
-| どこ | 何 |
-|---|---|
-| `references/exemplar/` | お手本デッキ。**PNG があれば Read で直接見られる** |
-| `references/master.pptx` | スライドマスター（あれば） |
-| profile の `tokens` | フォントサイズの既定値 |
-
-## 出力先
-
-| ファイル | 中身 |
-|---|---|
-| `references/design-tokens.yaml` | 色・フォント・座標。プロジェクト共通 |
-| `output/03-design.md` | 作図指示のまとめ（`/deck-figure` と共同） |
-
-## token の優先順位
+## 設定はどこにあるか
 
 ```
-tools/tokens.py の DEFAULT_TOKENS
-  ↓ 上書き
-profile の tokens（profiles/<name>.yaml）
-  ↓ 上書き
-references/design-tokens.yaml     ← ここを書けば必ず勝つ
+instructions/02-format.md   の ```yaml ブロック   ← ここ1箇所だけ
+decks/<名前>/instructions.md の ```yaml ブロック   ← デッキ固有。あれば優先
+```
+
+**別の設定ファイルは無い。** `design-tokens.yaml` は廃止した。
+
+読み込みの優先順位は「既定値 → `02-format.md` → デッキ固有」。
+実際に効いている値は次で確認できる。
+
+```bash
+python -c "
+from pathlib import Path
+from tools.tokens import load_settings, find_project_root
+s = load_settings(find_project_root(Path('.')))
+print(s.font); print(s.layout); print(s.rules)
+for n in s.notes: print('!', n)
+"
+```
+
+## 提案の書き方
+
+「どのキーをどう変えるか」まで書く。「余白を広くしましょう」では人が直せない。
+
+```
+  margin_left: 2.0  →  2.5
 ```
 
 ## いまの制約（勝手に直そうとしないこと）
 
-- **`references/master.pptx` があってもレイアウト継承は未実装。** token から
-  ゼロ生成する。master を置くと `build_pptx.py` が注意を出すが、動作はする
-- **私は生成された pptx の見た目を画像で確認できない**（LibreOffice 非同梱）。
-  座標を変えたら、ユーザーに開いて確認してもらうこと
+- **`references/master.pptx` があってもレイアウト継承は未実装。** 座標は人が
+  `02-format.md` に書き写す
+- **私は pptx の見た目を画像で確認できない**（LibreOffice 非同梱）。
+  座標の提案をしたら、必ず目視確認を依頼する
 - **メイリオ UI は Windows フォント。** pptx にフォント名を書くこと自体は正しく、
   Windows の PowerPoint では正しく出る。macOS では代替表示になる
 
+## 設定を変えたあと
+
+`make deck-build` と `make deck-lint` を**両方**走らせる。
+設定を変えると lint の期待値も変わるので、片方だけでは検証にならない。
+
 ## 詳細ガイド
 
-お手本からの読み取り方、token の決め方は `./guide.md` を読むこと。
+お手本からの読み取り方は `./guide.md` を読むこと。

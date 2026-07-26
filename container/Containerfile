@@ -21,7 +21,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 RUN npm install -g @anthropic-ai/claude-code && npm cache clean --force
 
-COPY template/container/requirements.txt /tmp/requirements.txt
+COPY template/requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt && rm /tmp/requirements.txt
 
 # 注入元一式をイメージに焼き込む。entrypoint がこれを /work に展開する

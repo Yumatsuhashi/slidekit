@@ -1,7 +1,7 @@
 # `research/evidence.yaml` の書き方
 
-`slides[].facts[].evidence` から `id` で参照される。profile が
-`evidence.required: true` のとき、解決できない id があると `make validate` が落ちる。
+調べたことを控えておく台帳。**機械が検証することはない**（`make validate` は
+出典を見ない）。人が後から「この数字どこから来たんだっけ」を辿るためのもの。
 
 ```yaml
 # 出典台帳。1エントリ = 1つの検証可能な事実。

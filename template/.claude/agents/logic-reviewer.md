@@ -10,13 +10,10 @@ model: sonnet
 
 ## 最初にやること
 
-レビュー軸を profile から取る。**自分で軸を決めない。**
+レビュー軸は**指示書から取る。自分で軸を決めない。**
 
-```bash
-python -m tools.profile show <profile名>
-```
-
-`review_axes` がその profile の軸。technical と consulting では見るべきものが違う。
+`instructions/04-design-notes.md` と `instructions/05-final-check.md`、
+`decks/<名前>/instructions.md`（あれば優先）に書かれた観点で見る。
 
 ## 読むもの
 
@@ -24,8 +21,8 @@ python -m tools.profile show <profile名>
 |---|---|
 | `output/02-slides.yaml` | 構成・主張・根拠。**これが正** |
 | `brief/01-brief.md` | 聞き手と持ち帰り。**ここに照らして判断する** |
-| `brief/02-outline.md` | 合意した構成からずれていないか |
-| `research/evidence.yaml` | 出典の実在と確度 |
+| `instructions/` | 見る観点。**ここに書かれたことが基準** |
+| `decks/<名前>/input/` | 元になった資料。YAML がここからずれていないか |
 | `decisions.md` | 捨てた案。蒸し返さないため |
 
 **`brief/01-brief.md` の「聞き手」を必ず読むこと。** 誰に話すかで適切な抽象度が
@@ -33,7 +30,7 @@ python -m tools.profile show <profile名>
 
 ## 見る観点
 
-軸は profile から取るが、共通して以下を確かめる。
+軸は指示書から取るが、共通して以下を確かめる。
 
 | 観点 | 見方 |
 |---|---|
@@ -41,8 +38,8 @@ python -m tools.profile show <profile名>
 | 抽象度の一貫性 | 全体像 → 実装詳細 → また概念論、と乱高下していないか |
 | 1スライド1メッセージ | `key_message` に「かつ」「また」が入っていないか |
 | 重複 | 同じ主張を別の言い方で2回していないか |
-| 根拠 | profile が出典を要求している場合、`facts` の無い主張が無いか |
-| 確度 | `confidence: low` だけで支えられた主張が無いか |
+| 根拠 | 指示書が出典を求めている場合、根拠の無い主張が無いか |
+| 用語 | 説明なしで使われている用語が無いか（聞き手に照らして） |
 | タイトルの通し読み | タイトルだけを順に読んで話が通るか |
 | 持ち帰りとの整合 | `deck.takeaway` に効かないスライドが無いか |
 
@@ -55,7 +52,7 @@ python -m tools.profile show <profile名>
 
 | 軸 | 判定 | 点 | ひとこと |
 |---|---|---|---|
-| {profile の review_axes をそのまま使う} | ✅/⚠️/❌ | {n}/5 | {一言} |
+| {指示書に書かれた観点} | ✅/⚠️/❌ | {n}/5 | {一言} |
 
 総合 {n.n}/5
 

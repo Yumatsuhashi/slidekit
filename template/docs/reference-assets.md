@@ -8,13 +8,14 @@
 ```
 references/
 ├── master.pptx            スライドマスター
-├── exemplar/              お手本デッキ
-│   ├── deck.pptx
-│   ├── p01.png            ★PNG 書き出しも一緒に置く
-│   ├── p12.png
-│   └── ...
-└── design-tokens.yaml     色・フォント・座標（生成物ではなく手で育てる）
+└── exemplar/              お手本デッキ
+    ├── deck.pptx
+    ├── p01.png            ★PNG 書き出しも一緒に置く
+    └── p12.png
 ```
+
+**設定はここには置きません。** 色・フォント・座標は
+`instructions/02-format.md` の yaml ブロックにあります。
 
 `references/` はプロジェクト共通。デッキごとではない。
 複数のデッキで同じお手本を使うため。
@@ -43,7 +44,8 @@ figure:
 `build_pptx.py` は design token からゼロ生成する。置いてあると注意メッセージを
 出すが、動作はする。
 
-いまできるのは、master から座標を**読み取って `design-tokens.yaml` に書き写す**こと。
+いまできるのは、master から座標を**読み取って `instructions/02-format.md` の
+`layout` に書き写す**こと。書き写すのは人（Claude は指示書を書き換えない）。
 
 ```bash
 python - <<'PY'
@@ -63,7 +65,7 @@ PY
 
 ## お手本から読み取るもの
 
-| 見るもの | `design-tokens.yaml` のどこに落とすか |
+| 見るもの | `instructions/02-format.md` のどのキーに落とすか |
 |---|---|
 | タイトルの位置と大きさ | `layout.title` / `font.title_pt` |
 | セクション見出しの有無と位置 | `layout.section_label` |
@@ -76,8 +78,8 @@ PY
 
 ## 何も置かなくても動く
 
-`references/` が空でも `make deck-build` は通る。profile の `tokens` と
-`DEFAULT_TOKENS` で生成される。
+`references/` が空でも `make deck-build` は通る。`instructions/02-format.md` の
+設定（無ければ既定値）で生成される。
 
 お手本が無いなら `/deck-design` はそう言って既定値のまま進む。
 **無いものをあるかのように扱わないこと。**
@@ -90,7 +92,7 @@ PY
 |---|---|---|
 | `references/` | **見せ方**のお手本。マスター、デザインの基準 | プロジェクト共通 |
 | `decks/<名前>/input/` | **中身**の材料。Excel、PDF、既存 pptx、設計メモ | そのデッキだけ |
-| `decks/<名前>/input/figures/` | 手描きラフ、ホワイトボードの写真 | そのデッキだけ |
+| `decks/<名前>/input/figures/` | **スライドに載せる画像**。手描きラフも可 | そのデッキだけ |
 
-`input/figures/` の画像も Claude が直接見る。手描きのほうが本人の意図が濃く
-出ているので、きれいに清書する必要はない。
+`input/figures/` に置いた画像は、資料の中に `![](figures/x.png)` と書くと
+そのスライドに**実際に埋め込まれる**。Claude が中身を見て指摘することもできる。

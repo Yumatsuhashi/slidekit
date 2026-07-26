@@ -1,103 +1,145 @@
 # プロジェクトメモリ — スライド作成（slidekit）
 
-このプロジェクトは **slidekit** でスライドを作るためのものです。
+勉強会用のスライドを作るプロジェクトです。
 
-## 作りたいもの
+## 役割分担
 
-自分の頭の中を口頭で渡して、続きの論理構成を一緒に練って、資料にする。
+**内容を決めるのは人間。Claude の仕事は4つだけ。**
 
-**設計の重心は `/deck-brief` と `/deck-outline` の対話にあります。**
-`/deck-build` や `/deck-review` はその後始末です。「pptx を出すツール」として
-扱わないこと。
+1. 前提となる**聴衆のレベルを質問する**
+2. **論理チェック** — つながり・抜け漏れ・飛躍・説明不足 → 掲載内容を**提案**する
+3. **分割** — 論理をスライド1枚ずつに落とし込む
+4. **文言のチェック・作成**
+
+構成を決めたり、内容を足したりするのは Claude の仕事ではありません。
+
+## 人が触るファイルは2箇所だけ
+
+| 場所 | 何を書くか |
+|---|---|
+| `instructions/` | 指示・フォーマット・出力形式・注意点・最終チェック・設定 |
+| `decks/<名前>/input/` | 資料本体と画像 |
+
+### `instructions/` は絶対に書き換えない
+
+**Claude は読むだけです。** ここが人の制御面なので、書き換えたら成立しません。
+
+```
+instructions/
+├── 01-reference.md       参照してほしい資料
+├── 02-format.md          書式の指示 ＋ ★機械が読む yaml ブロック
+├── 03-output.md          出力してほしい内容の形式
+├── 04-design-notes.md    デザインの注意点
+└── 05-final-check.md     出力前に確認してほしいこと
+```
+
+`decks/<名前>/instructions.md` があれば、そのデッキではそちらが優先されます。
+
+**書かれていないことを勝手に補わない。** 指示が無い項目は「指示がありません」と言う。
+
+### 設定は `02-format.md` の yaml ブロック1つだけ
+
+フォント・色・座標・数値の上限は全部ここ。**別の設定ファイルはありません。**
+
+```yaml
+font:   { family: メイリオ UI, title_pt: 30, body_pt: 20, min_pt: 18 }
+rules:  { required_fields: [title, key_message], max_bullets: 4, title_max_chars: 40 }
+colors: { accent: "C00000" }
+layout: { margin_left: 2.0, title: { y: 1.6 } }
+```
+
+実際に効いている値はこれで確認できる。
+
+```bash
+python -c "
+from pathlib import Path
+from tools.tokens import load_settings, find_project_root
+s = load_settings(find_project_root(Path('.')))
+print(s.font); print(s.rules)
+for n in s.notes: print('!', n)
+"
+```
 
 ## 進め方
 
 ```
-/deck-new <名前>   profile と骨組み
-/deck-brief        口頭で話す → 構成が起きる（★本体）
-/deck-outline      続きを2案出してもらう → 合意
-/deck-research     裏取り（profile が出典を要求する場合のみ）
-/deck-structure    02-slides.yaml と 01-structure.md
-/deck-figure       作図指示
-/deck-design       見た目
-/deck-build        deck.pptx
-/deck-review       04-review.md
+/deck-new <名前>   デッキの置き場所を作る
+                   → decks/<名前>/input/ に資料と画像を置く（人がやる）
+/deck-brief        資料を読んで、聴衆のレベルを質問する
+/deck-check        論理を見て提案する（従わなくてよい）
+/deck-split        スライド1枚ずつに割る
+/deck-write        文言を詰める
+/deck-build        最終チェック → deck.pptx
 ```
 
-`/deck-all` で通しでも回せます。対話が要るところだけ止まります。
+`/deck-all` で通しでも回せます。全ステップで止まります。
+
+**任意のコマンド**（必要になったときだけ）:
+`/deck-outline`（順番に迷ったら）`/deck-research`（外部仕様の裏取り）
+`/deck-figure`（作る図の相談）`/deck-design`（見た目）`/deck-review`（総ざらい）
 
 ## ディレクトリ
 
 ```
 decks/<YYYYMMDD>-<名前>/
 ├── tasklist.md      進捗
-├── decisions.md     ★なぜこの構成にしたか・捨てた案
-├── brief/
-│   ├── 00-raw.md      話した内容を無加工で
-│   ├── 01-brief.md    目的・聞き手・前提・持ち帰り
-│   └── 02-outline.md  合意した構成
-├── input/           素材（Excel / pptx / PDF / 設計メモ）
-│   └── figures/       手描き・ホワイトボードの写真
-├── research/        notes.md（調査ログ）/ evidence.yaml（出典台帳）
+├── decisions.md     なぜこの構成にしたか・捨てた案
+├── brief/           00-sources.md / 00-raw.md / 01-brief.md
+├── input/           ★資料本体（人が置く）
+│   └── figures/       ★画像（人が置く）
+├── research/        notes.md / evidence.yaml（任意）
 └── output/
-    ├── 01-structure.md  構成案（生成物）
-    ├── 02-slides.yaml   ★単一の正
-    ├── 03-design.md     作図指示
-    ├── 04-review.md     修正すべきポイント
+    ├── 00-dump.md      Python が YAML をそのまま写したもの（作文ゼロ）
+    ├── 01-structure.md Claude が instructions/03-output.md に従って書く
+    ├── 02-slides.yaml  ★単一の正
+    ├── 04-review.md    レビュー（任意）
     └── deck.pptx
-
-references/          お手本・スライドマスター・design-tokens.yaml（プロジェクト共通）
-profiles/            デッキの型
 ```
+
+`00-dump.md` と `01-structure.md` を見比べると、**Claude が勝手に内容を足して
+いないか**を確かめられます。
 
 ## 守ること
 
-1. **`02-slides.yaml` が単一の正。**
-   `01-structure.md` も `deck.pptx` も生成物。手で直さない。直すのは YAML。
+1. **話の型を押し付けない。** `stage` は資料の見出しをそのまま使う。決められた
+   段は無い。順番も人が決める
 
-2. **ルールは profile が持つ。ツールに書かない。**
-   「出典必須」「示唆型タイトル必須」は consulting のルールであって slidekit の
-   ルールではない。`profiles/*.yaml` を読んで判断する。
-   ```bash
-   python -m tools.profile show <profile名>
-   ```
+2. **資料の言葉をそのまま使う。** 言い換えて「整える」と、本番で話すときに
+   自分の言葉でなくなる。削る提案をするときは**元の文を必ず併記**する
 
-3. **合意する前に `output/` を書かない。**
-   合意していない構成を YAML にすると、後続がそれを確定事項として扱う。
+3. **合意する前に `output/` を書かない**
 
-4. **スライド番号は書かない。**
-   `slides[]` の並び順が番号（YAML では `no` が真偽値として解釈される）。
+4. **`02-slides.yaml` が単一の正。** `01-structure.md` も `deck.pptx` も生成物
 
-5. **`stage` を必ず付ける。**
-   profile の `storyline` と文字列が完全一致していること。これがあるから
-   「地図の再掲があるか」「結論が前方にあるか」を機械判定できる。
+5. **スライド番号は書かない。** `slides[]` の並び順が番号
+   （YAML では `no` が真偽値として解釈される）
 
-6. **`decisions.md` に理由を残す。**
-   レビューで必ず「なんでこの順番なの？」と聞かれる。捨てた案が残っていないと
-   同じ議論をやり直すことになる。
+6. **提案には「不要なら無視してOK」を添える**
 
 ## 品質ゲート
 
 ```bash
-make validate   DECK=<名前>   # profile に照らして検証
-make structure  DECK=<名前>   # 01-structure.md を生成
-make deck-build DECK=<名前>   # deck.pptx を生成
-make deck-lint  DECK=<名前>   # 生成物の規約違反を検出
-make test / make lint         # ツール自体のテスト
+make validate DECK=<名前>   # 生成できる形か ＋ rules の数値
+make dump     DECK=<名前>   # 00-dump.md（照合用）
+make deck-build DECK=<名前>
+make deck-lint  DECK=<名前>
+make test / make lint
 ```
+
+`make validate` が弾くのは**「生成できない」か「人が rules で弾くと決めた数値」だけ**。
+話の順番や段の名前や出典の有無は一切見ません。
 
 **ERROR が出た状態で「できました」と言わない。**
 
 ## 既知の制約（蒸し返さないこと）
 
-- **図は生成されない。** pptx には枠と作図指示が入る。人が PowerPoint で差し替える。
-  Mermaid もネイティブ図形も採用しない（決定済み）
 - **Claude は pptx の見た目を画像で確認できない**（LibreOffice 非同梱）。
-  レビューは機械チェックと YAML の論理チェックまで。最終的な見た目はユーザーが
-  PowerPoint で確認する。**見ていない見た目を語らないこと**
-- **メイリオ UI は Windows フォント。** pptx にフォント名を書くこと自体は正しく、
-  Windows の PowerPoint では正しく出る。macOS では代替表示になる
+  レビューは機械チェックと YAML のチェックまで。**見ていない見た目を語らない**
+- **画像は資料の `![](figures/x.png)` から拾って実際に埋め込む。**
+  ファイルが無ければ枠にフォールバックして警告。**落とさない**
+- **メイリオ UI は Windows フォント。** Windows の PowerPoint では正しく出る。
+  macOS では代替表示
 - **`references/master.pptx` を置いてもレイアウト継承は未実装。**
-  design token からゼロ生成する
-- **本文が入らないときフォントを縮めない。** 本文を削るか、スライドを分ける。
-  `min_pt` を下回る文字は生成時に持ち上げられる
+  座標は人が `02-format.md` に書き写す
+- **本文が入らないときフォントを縮めない。** `min_pt` を下回る文字は生成時に
+  持ち上げられる。削るかスライドを分ける

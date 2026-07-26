@@ -1,139 +1,97 @@
 """pptx の生成と、生成物の読み戻し検査。
 
-守りたいのは2点。
-  1. 全ページで部品が同じ座標に置かれること（design-checklist の「位置を統一」）
-  2. 生成したものを lint にかけると素通しできること（往復が閉じていること）
-そのうえで、意図的に崩したときに lint が気づくことを確かめる。
+守りたいのは3点。
+
+1. **資料に書いた画像が、対応するスライドに実際に埋め込まれること**
+2. 画像が無くても生成が止まらないこと（枠にフォールバック）
+3. ページ部品が全ページで同じ座標にあり、生成物を lint に通せること
 """
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 
 import pytest
-import yaml
 from pptx import Presentation
 from pptx.util import Cm, Pt
 
-from tools.build_pptx import build_deck
-from tools.lint_deck import PLACEHOLDER_MARK, lint_deck
+from tools.build_pptx import MISSING_IMAGE_MARK, PLACEHOLDER_MARK, build_deck
+from tools.lint_deck import PICTURE_SHAPE_TYPE, lint_deck
 from tools.validate_slides import ERROR, WARNING, ValidationError
 
-FIXTURE_DECK = Path(__file__).resolve().parent / "fixtures" / "decks" / "technical-ok"
+
+def build(deck):
+    return build_deck(deck.path, project_root=deck.project_root)
 
 
-@pytest.fixture
-def deck(tmp_path: Path, real_profiles_dir: Path):
-    target = tmp_path / "deck"
-    shutil.copytree(FIXTURE_DECK, target)
-    slides_path = target / "output" / "02-slides.yaml"
-
-    class Deck:
-        path = target
-
-        def mutate(self, fn) -> None:
-            data = yaml.safe_load(slides_path.read_text(encoding="utf-8"))
-            fn(data)
-            slides_path.write_text(
-                yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8"
-            )
-
-        def build(self) -> Path:
-            return build_deck(target, profiles_dir=real_profiles_dir)
-
-        def lint(self):
-            return lint_deck(target, profiles_dir=real_profiles_dir)
-
-    return Deck()
+def lint(deck):
+    return lint_deck(deck.path, project_root=deck.project_root)
 
 
 def codes(report, severity: str | None = None) -> list[str]:
     return [f.code for f in report.findings if severity is None or f.severity == severity]
 
 
-def shapes_at(presentation, name_filter=None):
-    """(slide_no, left_cm, top_cm, text) を全部返す。"""
-    rows = []
-    for slide_no, slide in enumerate(presentation.slides, start=1):
-        for shape in slide.shapes:
-            text = shape.text_frame.text if shape.has_text_frame else ""
-            if name_filter and name_filter not in text:
-                continue
-            rows.append((slide_no, round(shape.left.cm, 2), round(shape.top.cm, 2), text))
-    return rows
+def pictures(presentation):
+    return [
+        (slide_no, shape)
+        for slide_no, slide in enumerate(presentation.slides, start=1)
+        for shape in slide.shapes
+        if shape.shape_type == PICTURE_SHAPE_TYPE
+    ]
+
+
+def texts(presentation, needle: str):
+    return [
+        (slide_no, shape.text_frame.text)
+        for slide_no, slide in enumerate(presentation.slides, start=1)
+        for shape in slide.shapes
+        if shape.has_text_frame and needle in shape.text_frame.text
+    ]
 
 
 class TestBuild:
     def test_スライド枚数が一致する(self, deck):
-        presentation = Presentation(str(deck.build()))
-        assert len(presentation.slides) == 7
+        result = build(deck)
+        assert result.slide_count == 6
+        assert len(Presentation(str(result.path)).slides) == 6
 
     def test_16対9の寸法になる(self, deck):
-        presentation = Presentation(str(deck.build()))
+        presentation = Presentation(str(build(deck).path))
         assert round(presentation.slide_width.cm, 1) == 33.9
         assert round(presentation.slide_height.cm, 1) == 19.1
 
     def test_4対3も選べる(self, deck):
         deck.mutate(lambda d: d["deck"].update(aspect="4:3"))
-        presentation = Presentation(str(deck.build()))
+        presentation = Presentation(str(build(deck).path))
         assert round(presentation.slide_width.cm, 1) == 25.4
 
     def test_未知のアスペクト比は弾く(self, deck):
         deck.mutate(lambda d: d["deck"].update(aspect="21:9"))
         with pytest.raises(ValidationError, match="aspect"):
-            deck.build()
+            build(deck)
 
-    def test_タイトルは全ページ同じ座標にある(self, deck):
-        presentation = Presentation(str(deck.build()))
-        titles = [
-            (s, x, y)
-            for s, x, y, text in shapes_at(presentation)
-            if text and any(text.startswith(t) for t in ("slidekit ", "YAML ", "検証", "validate", "口頭", "図は", "論理"))
+    def test_ページ番号が1から振られ全ページ同じ座標にある(self, deck):
+        presentation = Presentation(str(build(deck).path))
+        found = [
+            (int(shape.text_frame.text), round(shape.left.cm, 2), round(shape.top.cm, 2))
+            for slide in presentation.slides
+            for shape in slide.shapes
+            if shape.has_text_frame and shape.text_frame.text.strip().isdigit()
         ]
-        positions = {(x, y) for _, x, y in titles}
-        assert len(positions) == 1, f"タイトルの位置がばらけています: {positions}"
-
-    def test_ページ番号が全ページ同じ座標にある(self, deck):
-        presentation = Presentation(str(deck.build()))
-        numbers = [
-            (x, y)
-            for _, x, y, text in shapes_at(presentation)
-            if text.strip().isdigit()
-        ]
-        assert len(numbers) == 7
-        assert len(set(numbers)) == 1
-
-    def test_ページ番号は1から振られる(self, deck):
-        presentation = Presentation(str(deck.build()))
-        values = [
-            int(text) for _, _, _, text in shapes_at(presentation) if text.strip().isdigit()
-        ]
-        assert values == [1, 2, 3, 4, 5, 6, 7]
+        assert [n for n, _, _ in found] == [1, 2, 3, 4, 5, 6]
+        assert len({(x, y) for _, x, y in found}) == 1
 
     def test_日本語フォントがeaにも入る(self, deck):
         # a:latin だけだと PowerPoint が日本語に別フォントを当ててしまう
-        presentation = Presentation(str(deck.build()))
+        presentation = Presentation(str(build(deck).path))
         run = presentation.slides[0].shapes[0].text_frame.paragraphs[0].runs[0]
         xml = run._r.xml
         assert 'typeface="メイリオ UI"' in xml
         assert "<a:ea" in xml
 
-    def test_タイトルはprofileの指定ptになる(self, deck):
-        presentation = Presentation(str(deck.build()))
-        # technical は title_pt: 28
-        sizes = {
-            run.font.size.pt
-            for slide in presentation.slides
-            for shape in slide.shapes
-            if shape.has_text_frame and abs(shape.top.cm - 1.6) < 0.05
-            for para in shape.text_frame.paragraphs
-            for run in para.runs
-        }
-        assert sizes == {28.0}
-
     def test_min_ptを下回る文字を作らない(self, deck):
-        presentation = Presentation(str(deck.build()))
+        presentation = Presentation(str(build(deck).path))
         sizes = [
             run.font.size.pt
             for slide in presentation.slides
@@ -143,44 +101,117 @@ class TestBuild:
             for run in para.runs
             if run.font.size and run.font.name != "Consolas"
         ]
-        assert sizes and min(sizes) >= 16  # technical の min_pt
+        assert sizes and min(sizes) >= 18
+
+
+class TestImageEmbedding:
+    """★資料に書いた画像が実際に入ること。"""
+
+    def test_画像が指定どおりのスライドに入る(self, deck):
+        presentation = Presentation(str(build(deck).path))
+        # フィクスチャは 2枚目と4枚目に画像がある
+        assert sorted({no for no, _ in pictures(presentation)}) == [2, 4]
+
+    def test_アスペクト比が保たれる(self, deck):
+        presentation = Presentation(str(build(deck).path))
+        by_slide = dict(pictures(presentation))
+        # vm-vs-container.png は 640x360（16:9）
+        wide = by_slide[2]
+        assert abs(wide.width.cm / wide.height.cm - 640 / 360) < 0.05
+        # layers.png は 400x500（縦長）
+        tall = by_slide[4]
+        assert abs(tall.width.cm / tall.height.cm - 400 / 500) < 0.05
+
+    def test_説明文が画像の下に入る(self, deck):
+        presentation = Presentation(str(build(deck).path))
+        assert texts(presentation, "VM とコンテナの違い")
+
+    def test_下配置も選べる(self, deck):
+        deck.mutate(lambda d: d["slides"][1]["image"].update(position="below"))
+        presentation = Presentation(str(build(deck).path))
+        picture = dict(pictures(presentation))[2]
+        body = next(
+            shape
+            for shape in presentation.slides[1].shapes
+            if shape.has_text_frame and "ビルドする" in shape.text_frame.text
+        )
+        # 画像が本文より下にある
+        assert picture.top.cm > body.top.cm
+
+    def test_全面配置も選べる(self, deck):
+        deck.mutate(lambda d: d["slides"][1]["image"].update(position="full"))
+        assert dict(pictures(Presentation(str(build(deck).path))))[2] is not None
+
+
+class TestMissingImage:
+    """画像が無くても生成を止めない。"""
+
+    def test_落ちずに枠が入る(self, deck):
+        deck.mutate(
+            lambda d: d["slides"][1]["image"].update(path="input/figures/none.png")
+        )
+        result = build(deck)
+        presentation = Presentation(str(result.path))
+        assert len(presentation.slides) == 6
+        assert texts(presentation, MISSING_IMAGE_MARK)
+
+    def test_人に伝えるためnotesに入る(self, deck):
+        deck.mutate(
+            lambda d: d["slides"][1]["image"].update(path="input/figures/none.png")
+        )
+        result = build(deck)
+        assert any("見つかりません" in note for note in result.notes)
+
+    def test_lintも警告する(self, deck):
+        deck.mutate(
+            lambda d: d["slides"][1]["image"].update(path="input/figures/none.png")
+        )
+        build(deck)
+        report = lint(deck)
+        assert "image_missing" in codes(report, WARNING)
+        assert report.ok() is True
 
 
 class TestFigurePlaceholder:
-    def test_図のあるスライドに枠と指示が入る(self, deck):
-        presentation = Presentation(str(deck.build()))
-        rows = shapes_at(presentation, PLACEHOLDER_MARK)
-        # フィクスチャで図があるのは 2 枚目と 5 枚目
-        assert sorted({r[0] for r in rows}) == [2, 5]
+    """画像がまだ無いときの作図指示。"""
 
-    def test_作図指示が枠の中に書かれている(self, deck):
-        presentation = Presentation(str(deck.build()))
-        text = next(r[3] for r in shapes_at(presentation, PLACEHOLDER_MARK))
+    def test_figureがあれば枠と指示が入る(self, deck):
+        def mutate(data):
+            slide = data["slides"][0]
+            slide["figure"] = {
+                "type": "構成図",
+                "intent": "流れを見せる",
+                "elements": ["A", "B"],
+                "note_for_author": "逆流の矢印は描かない",
+            }
+
+        deck.mutate(mutate)
+        presentation = Presentation(str(build(deck).path))
+        found = texts(presentation, PLACEHOLDER_MARK)
+        assert found
+        text = found[0][1]
         assert "狙い:" in text
-        assert "要素:" in text
-        assert "※" in text  # note_for_author
+        assert "※" in text
 
-    def test_図が無ければ枠も作らない(self, deck):
-        deck.mutate(lambda d: [s.pop("figure", None) for s in d["slides"]])
-        presentation = Presentation(str(deck.build()))
-        assert shapes_at(presentation, PLACEHOLDER_MARK) == []
+    def test_画像があればfigureより画像を優先する(self, deck):
+        deck.mutate(lambda d: d["slides"][1].update(figure={"type": "構成図"}))
+        presentation = Presentation(str(build(deck).path))
+        assert 2 in {no for no, _ in pictures(presentation)}
+        assert not [no for no, _ in texts(presentation, PLACEHOLDER_MARK) if no == 2]
 
 
 class TestLintRoundTrip:
     def test_生成直後はERRORゼロ(self, deck):
-        deck.build()
-        report = deck.lint()
-        assert report.errors == []
+        build(deck)
+        assert lint(deck).errors == []
 
-    def test_未差し替えの図を警告する(self, deck):
-        deck.build()
-        report = deck.lint()
-        placeholder = [f for f in report.findings if f.code == "figure_placeholder"]
-        assert sorted(f.slide_no for f in placeholder) == [2, 5]
+    def test_埋め込んだ画像の枚数を報告する(self, deck):
+        build(deck)
+        assert any("画像: 2 枚" in note for note in lint(deck).notes)
 
     def test_pptxが無ければ例外(self, deck):
         with pytest.raises(ValidationError, match="deck-build"):
-            deck.lint()
+            lint(deck)
 
 
 class TestLintDetectsDamage:
@@ -191,44 +222,50 @@ class TestLintDetectsDamage:
         fn(presentation)
         presentation.save(str(path))
 
-    def test_位置をずらすと気づく(self, deck):
-        path = deck.build()
-        self._edit(path, lambda p: setattr(p.slides[0].shapes[1], "left", Cm(7.3)))
-        report = deck.lint()
-        assert "position_drift" in codes(report, WARNING)
+    def test_ページ部品をずらすと気づく(self, deck):
+        path = build(deck).path
+        # タイトルを内容領域の外へ動かす
+        self._edit(path, lambda p: setattr(p.slides[0].shapes[1], "top", Cm(0.2)))
+        assert "position_drift" in codes(lint(deck), WARNING)
 
     def test_フォントを変えると落ちる(self, deck):
-        path = deck.build()
+        path = build(deck).path
 
         def fn(p):
-            run = p.slides[0].shapes[1].text_frame.paragraphs[0].runs[0]
-            run.font.name = "Arial"
+            p.slides[0].shapes[1].text_frame.paragraphs[0].runs[0].font.name = "Arial"
 
         self._edit(path, fn)
-        report = deck.lint()
-        assert "font_mismatch" in codes(report, ERROR)
+        assert "font_mismatch" in codes(lint(deck), ERROR)
 
     def test_文字を小さくしすぎると落ちる(self, deck):
-        path = deck.build()
+        path = build(deck).path
 
         def fn(p):
-            run = p.slides[1].shapes[2].text_frame.paragraphs[0].runs[0]
-            run.font.size = Pt(9)
+            p.slides[0].shapes[2].text_frame.paragraphs[0].runs[0].font.size = Pt(9)
 
         self._edit(path, fn)
-        report = deck.lint()
-        assert "font_too_small" in codes(report, ERROR)
+        assert "font_too_small" in codes(lint(deck), ERROR)
 
     def test_タイトルを縮めると落ちる(self, deck):
-        path = deck.build()
+        path = build(deck).path
 
         def fn(p):
-            run = p.slides[0].shapes[1].text_frame.paragraphs[0].runs[0]
-            run.font.size = Pt(20)
+            p.slides[0].shapes[1].text_frame.paragraphs[0].runs[0].font.size = Pt(20)
 
         self._edit(path, fn)
-        report = deck.lint()
-        assert "title_too_small" in codes(report, ERROR)
+        assert "title_too_small" in codes(lint(deck), ERROR)
+
+    def test_画像を領域外へ動かすと気づく(self, deck):
+        path = build(deck).path
+
+        def fn(p):
+            picture = next(
+                sh for sh in p.slides[1].shapes if sh.shape_type == PICTURE_SHAPE_TYPE
+            )
+            picture.top = Cm(0.1)
+
+        self._edit(path, fn)
+        assert "image_outside_content" in codes(lint(deck), WARNING)
 
     def test_コードブロックの等幅は咎めない(self, deck):
         deck.mutate(
@@ -236,6 +273,27 @@ class TestLintDetectsDamage:
                 code={"lang": "python", "content": "print('hello')"}
             )
         )
-        deck.build()
-        report = deck.lint()
-        assert "font_mismatch" not in codes(report)
+        build(deck)
+        assert "font_mismatch" not in codes(lint(deck))
+
+
+class TestSettingsAffectOutput:
+    """★instructions/02-format.md を変えると生成物が変わる。"""
+
+    def test_フォントを変えると生成物が変わる(self, deck):
+        deck.set_rule("family", "Yu Gothic UI")
+        presentation = Presentation(str(build(deck).path))
+        run = presentation.slides[0].shapes[1].text_frame.paragraphs[0].runs[0]
+        assert run.font.name == "Yu Gothic UI"
+
+    def test_タイトルのptを変えると生成物が変わる(self, deck):
+        deck.set_rule("title_pt", 40)
+        presentation = Presentation(str(build(deck).path))
+        run = presentation.slides[0].shapes[1].text_frame.paragraphs[0].runs[0]
+        assert run.font.size.pt == 40
+
+    def test_yamlブロックが無くても生成できる(self, deck):
+        deck.drop_yaml_block()
+        result = build(deck)
+        assert result.slide_count == 6
+        assert any("既定値" in note for note in result.notes)

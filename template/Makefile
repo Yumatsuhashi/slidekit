@@ -1,25 +1,24 @@
 # slidekit — 品質ゲートの唯一の定義
 #
-# tasklist.md のテンプレート・/deck-all・レビューエージェントは
-# すべてここのターゲット名を呼ぶこと。3箇所に別々のコマンドを書かない。
+# コマンドの内訳やフォント・文字数の上限は instructions/02-format.md にある。
+# ここには書かない。
 #
 # ローカルの venv を使う場合:  make test PY=.venv/bin/python
 
-PY    ?= python3
-DECK  ?=
-IMAGE ?= slidekit-tools
+PY   ?= python3
+DECK ?=
 
 .DEFAULT_GOAL := help
 
-.PHONY: help test lint fmt validate structure deck-build deck-lint image shell guard-DECK
+.PHONY: help test lint fmt validate dump deck-build deck-lint guard-DECK
 
 help: ## このヘルプを表示する
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
-		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
+		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
 	@echo
 	@echo "  DECK を取るターゲットの例:  make validate DECK=20260726-my-deck"
 
-# ── 品質ゲート ────────────────────────────────────────────────
+# ── ツール自体のチェック ──────────────────────────────────────
 test: ## pytest を実行する
 	$(PY) -m pytest
 
@@ -31,24 +30,17 @@ fmt: ## ruff で整形する
 	$(PY) -m ruff check --fix tools tests
 
 # ── デッキの操作 ──────────────────────────────────────────────
-validate: guard-DECK ## slides.yaml を profile に照らして検証する
+validate: guard-DECK ## slides.yaml が生成できる形か検証する
 	$(PY) -m tools.validate_slides decks/$(DECK)
 
-structure: guard-DECK ## slides.yaml から 01-structure.md を生成する
-	$(PY) -m tools.render_structure decks/$(DECK)
+dump: guard-DECK ## slides.yaml を機械的に Markdown にする（作文ゼロ・照合用）
+	$(PY) -m tools.dump_slides decks/$(DECK)
 
 deck-build: guard-DECK ## slides.yaml から deck.pptx を生成する
 	$(PY) -m tools.build_pptx decks/$(DECK)
 
-deck-lint: guard-DECK ## 生成済み deck.pptx の規約違反を検出する
+deck-lint: guard-DECK ## 生成済み deck.pptx を読み戻して検査する
 	$(PY) -m tools.lint_deck decks/$(DECK)
-
-# ── コンテナ ──────────────────────────────────────────────────
-image: ## ツール用の podman イメージを作る（Claude Code は入らない）
-	podman build -t $(IMAGE) -f container/Containerfile .
-
-shell: ## ツールイメージの中に入る
-	podman run -it --rm -v "$(PWD):/work:Z" -w /work $(IMAGE) bash
 
 # ── 内部 ──────────────────────────────────────────────────────
 guard-DECK:

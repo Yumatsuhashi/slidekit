@@ -18,14 +18,11 @@ model: sonnet
 
 ## 手順
 
-0. **レビュー軸を profile から取る。自分で軸を決めない。**
+0. **レビュー軸は指示書から取る。自分で軸を決めない。**
 
-   ```bash
-   python -m tools.profile show <profile名> | grep -A8 '^review_axes:'
-   ```
-
-   `review_axes` のうち見た目に関わるものが担当分。軸をエージェントに
-   ハードコードすると profile 機構が骨抜きになる。
+   `instructions/04-design-notes.md` と `instructions/02-format.md` に
+   書かれた観点のうち、見た目に関わるものが担当分。軸をエージェントに
+   ハードコードしない。
 
 1. 機械チェックを走らせる
 
@@ -34,7 +31,7 @@ model: sonnet
    ```
 
 2. `output/02-slides.yaml` から、レンダリング前に分かる問題を拾う
-3. `references/design-tokens.yaml` と突き合わせる
+3. `instructions/02-format.md` の yaml ブロックと突き合わせる
 4. `references/exemplar/` に PNG があれば見て、寄せ方を評価する
 
 ## 見る観点
@@ -45,8 +42,8 @@ model: sonnet
 | フォント | `font_mismatch`。手直しで別フォントが混ざっていないか |
 | 文字サイズ | `font_too_small` / `title_too_small`。`min_pt` を割っていないか |
 | 詰め込み | bullet 数と1本あたりの文字数。上限ぎりぎりが続いていないか |
-| 図の未差し替え | `figure_placeholder`。枠のまま残っていないか |
-| 図の適切さ | 主張の型に対して図の型が合っているか（profile の `figure_map`） |
+| 画像 | `image_missing` / `figure_placeholder`。枠のまま残っていないか |
+| 図の適切さ | 主張の型に対して図の型が合っているか |
 | 作図指示の質 | `intent` が書かれているか。`note_for_author` が具体的か |
 | 強調の乱用 | 強調色や太字を使う箇所が多すぎないか |
 | 空白 | 本文が無く図もないスライドが連続していないか |
@@ -54,7 +51,7 @@ model: sonnet
 ### 「上限ぎりぎり」を指摘する
 
 `make validate` は上限を超えたときだけ落ちる。**ぎりぎりは通る。** しかし
-bullet 5本・各60字が3枚続いたら、実際には読めない。ここは機械が拾えないので
+上限ぎりぎりが3枚続いたら、実際には読めない。ここは機械が拾えないので
 人の目で見る。
 
 ## 報告の形
@@ -66,7 +63,7 @@ bullet 5本・各60字が3枚続いたら、実際には読めない。ここは
 
 | 軸 | 判定 | 点 | ひとこと |
 |---|---|---|---|
-| {profile の review_axes のうち見た目に関わるもの} | ✅/⚠️/❌ | {n}/5 | {} |
+| {指示書に書かれた観点のうち見た目に関わるもの} | ✅/⚠️/❌ | {n}/5 | {} |
 
 総合 {n.n}/5
 

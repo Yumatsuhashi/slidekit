@@ -15,9 +15,16 @@ SLIDEKIT_ROOT="$(dirname "$SCRIPT_DIR")"
 TEMPLATE_DIR="$SLIDEKIT_ROOT/template"
 TARGET="${1:-$PWD}"
 
-# 中身を丸ごと入れ替えるもの。ここに decks/ と references/ は入れない
-MANAGED_DIRS=(.claude profiles tools tests container docs)
-MANAGED_FILES=(Makefile pyproject.toml)
+# 中身を丸ごと入れ替えるもの。フレームワークの持ち物だけ。
+MANAGED_DIRS=(.claude tools tests docs)
+MANAGED_FILES=(Makefile pyproject.toml requirements.txt)
+
+# 人の持ち物。無ければ雛形を置くが、**既にあれば絶対に触らない**。
+#   instructions/ … 指示書。ここを上書きすると人が書いた指示が消える
+#   decks/        … 成果物
+#   references/   … お手本
+SEEDED_DIRS=(instructions)
+PRESERVED_DIRS=(decks references references/exemplar)
 
 CLAUDE_MD_MARKER="<!-- slidekit:begin -->"
 
@@ -107,8 +114,18 @@ for file in "${MANAGED_FILES[@]}"; do
   ok "$file"
 done
 
-# 成果物の置き場は、既にあれば中身を残す
-for dir in decks references references/exemplar; do
+# 指示書は人が書くもの。初回だけ雛形を置き、以降は絶対に触らない
+for dir in "${SEEDED_DIRS[@]}"; do
+  if [ -d "$TARGET/$dir" ]; then
+    info "$dir/ は既にあるのでそのまま（あなたが書いたものを残します）"
+  else
+    cp -R "$TEMPLATE_DIR/$dir" "$TARGET/$dir"
+    ok "$dir/ に雛形を置きました"
+  fi
+done
+
+# 成果物とお手本の置き場は、既にあれば中身を残す
+for dir in "${PRESERVED_DIRS[@]}"; do
   if [ -d "$TARGET/$dir" ]; then
     info "$dir/ は既にあるのでそのまま"
   else
@@ -178,24 +195,30 @@ cat <<'EOS'
 
 次にやること:
 
-  1. 依存を入れる
+  1. 依存を入れる（ホストで claude を動かす場合）
        python3 -m venv .venv
-       .venv/bin/pip install -r container/requirements.txt
-
-     または podman で:
-       make image && make shell
-
-  2. 動作確認
+       .venv/bin/pip install -r requirements.txt
        make test PY=.venv/bin/python
 
-  3. Claude Code を起動して始める
+     コンテナで使う場合はこれは不要です。中に全部入っています。
+
+  2. 指示書を書く
+       instructions/02-format.md        フォント・タイトル形式・数値の上限
+       instructions/03-output.md        出力してほしい内容の形式
+       instructions/04-design-notes.md  デザインの注意点
+       instructions/05-final-check.md   出力前に確認してほしいこと
+
+     ここはあなたのものです。Claude は読むだけで書き換えません。
+     空でも動きますが、書いておくと毎回それに従います。
+
+  3. 資料を置いて始める
        claude
        > /deck-new <デッキ名>
 
-     まず好きなだけ話してもらうところからです。
-     順番も構造も気にしなくて大丈夫です。
+     作られた decks/<デッキ名>/input/ に、載せたい内容と画像を置きます。
+     資料の中に ![](figures/x.png) と書くと、その位置のスライドに画像が入ります。
 
-お手本のデッキやスライドマスターがあれば references/ に置いてください。
-お手本は PNG 書き出しも一緒に置くと、Claude が見た目を参考にできます。
+お手本のデッキがあれば references/ に置いてください。
+Claude は pptx の見た目を見られないので、PNG 書き出しも一緒に置くと参考にできます。
 EOS
 echo

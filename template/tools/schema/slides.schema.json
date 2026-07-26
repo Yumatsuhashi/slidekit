@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://slidekit.local/schema/slides.schema.json",
   "title": "slidekit 02-slides.yaml",
-  "description": "スライドの論理の単一の正。ここは profile 非依存の共通スキーマで、どのフィールドが必須かは profiles/*.yaml が決める。slides[] には profile 固有のフィールドが載るため additionalProperties は許可し、未知フィールドの検出は validate_slides.py が profile と突き合わせて警告する。",
+  "description": "スライドの論理の単一の正。ここは「構造として壊れていないか」だけを見る。何を必須にするか、本文をどれだけ書けるかは instructions/02-format.md の rules: が決める。",
   "type": "object",
   "required": ["deck", "slides"],
   "additionalProperties": false,
@@ -19,32 +19,23 @@
   "$defs": {
     "deck": {
       "type": "object",
-      "required": ["profile", "title"],
+      "required": ["title"],
       "additionalProperties": false,
       "properties": {
-        "profile": {
-          "type": "string",
-          "description": "profiles/<name>.yaml の name。これで検証ルールが決まる"
-        },
         "title": { "type": "string" },
         "audience": {
           "type": "string",
-          "description": "聞き手は誰で、何を知っていて何を知らないか。抽象度がここで決まる"
+          "description": "聞き手は誰で、何を知っていて何を知らないか。説明の深さがここで決まる"
         },
         "takeaway": {
           "type": "string",
-          "description": "読んだ後に聞き手に持ち帰ってほしいこと"
+          "description": "聞き手に持ち帰ってほしいこと"
         },
         "aspect": { "enum": ["16:9", "4:3"], "default": "16:9" },
         "date": { "type": "string" },
-        "subject": {
+        "source_doc": {
           "type": "string",
-          "description": "強調色を当てる主体。consulting で自社/対象企業を指す"
-        },
-        "comparators": {
-          "type": "array",
-          "items": { "type": "string" },
-          "description": "比較対象。濃紺やグレーで描く"
+          "description": "元になった資料のパス。どこから来たかを辿れるようにする"
         }
       }
     },
@@ -53,11 +44,11 @@
       "type": "object",
       "required": ["title"],
       "additionalProperties": true,
-      "description": "スライド番号は slides[] の並び順から導出する。明示的な番号フィールドは持たない（並び順とずれる事故を避けるため。なお YAML では `no` は真偽値として解釈されるのでキー名に使えない）。",
+      "description": "スライド番号は書かない。slides[] の並び順が番号になる（YAML では `no` が真偽値として解釈されるという事情もある）。stage は自由文字列で、型に合わせる必要はない。",
       "properties": {
         "stage": {
           "type": "string",
-          "description": "profile の storyline のどの段か。これがあるので map_recall や結論先出しを機械判定できる"
+          "description": "資料のどの見出しから来たか。自由に書いてよい。型は無い"
         },
         "section": { "type": "string" },
         "layout": { "type": "string" },
@@ -65,7 +56,7 @@
         "title": { "type": "string", "minLength": 1 },
         "subtitle": {
           "type": "string",
-          "description": "タイトル下の1〜2行。根拠・示唆・読み方を補足する"
+          "description": "タイトル下の1〜2行の補足"
         },
         "key_message": {
           "type": "string",
@@ -73,32 +64,28 @@
         },
         "prerequisites": {
           "type": "string",
-          "description": "何を知っている前提で話すか。technical では必須"
+          "description": "何を知っている前提で話すか"
         },
         "map_recall": {
           "type": ["string", "null"],
-          "description": "全体像のどこの話か。technical の storyline_rules.map_recall で必須化される"
+          "description": "全体像のどこの話か。使いたいときだけ書く。強制されない"
         },
 
         "body": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "そのまま貼れる本文。長さは profile の body_rules が縛る"
+          "description": "そのまま貼れる本文。長さは rules: が縛る"
         },
         "code": { "$ref": "#/$defs/code" },
 
-        "facts": {
-          "type": "array",
-          "items": { "$ref": "#/$defs/fact" }
-        },
-        "logic": { "$ref": "#/$defs/logic" },
+        "image": { "$ref": "#/$defs/image" },
         "figure": { "$ref": "#/$defs/figure" },
 
         "notes": { "type": "string", "description": "注記" },
         "source": { "type": "string", "description": "出典" },
         "gaps": {
           "type": "string",
-          "description": "既存スライドから補うべき点（改修モード用）"
+          "description": "元の資料から補うべき点"
         },
         "status": {
           "enum": ["draft", "reviewed", "built"],
@@ -118,31 +105,21 @@
       }
     },
 
-    "fact": {
+    "image": {
       "type": "object",
-      "required": ["claim"],
+      "required": ["path"],
       "additionalProperties": false,
+      "description": "実際に埋め込む画像。資料に書いた ![](figures/x.png) から拾われる。ファイルが無くても生成は止まらず、枠にフォールバックする。",
       "properties": {
-        "claim": { "type": "string" },
-        "value": { "type": ["string", "number", "null"] },
-        "as_of": {
+        "path": {
           "type": "string",
-          "description": "時点。「2024年3月期」のように書く"
+          "description": "プロジェクトルートからの相対パス"
         },
-        "evidence": {
-          "type": "string",
-          "description": "research/evidence.yaml の id。profile の evidence.required が true なら解決できないと落ちる"
-        }
-      }
-    },
-
-    "logic": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "what": { "type": "string" },
-        "why": { "type": "string" },
-        "how": { "type": "string" }
+        "position": {
+          "enum": ["right", "below", "full"],
+          "default": "right"
+        },
+        "caption": { "type": "string" }
       }
     },
 
@@ -150,51 +127,27 @@
       "type": "object",
       "required": ["type"],
       "additionalProperties": false,
-      "description": "図そのものは生成しない。pptx には枠と作図指示だけが入り、人が PowerPoint で差し替える",
+      "description": "画像がまだ無いときの作図指示。pptx には枠とこの指示が入り、人が差し替える。",
       "properties": {
-        "type": {
-          "type": "string",
-          "description": "profile の figure_map の値（構成図・シーケンス図・横棒グラフ など）"
-        },
+        "type": { "type": "string" },
         "intent": {
           "type": "string",
-          "description": "この図で何を見せたいのか。作図指示の中核"
+          "description": "この図で何を見せたいのか"
         },
         "elements": {
           "type": "array",
-          "items": { "type": "string" },
-          "description": "図に登場する要素（ノード名・系列名）"
+          "items": { "type": "string" }
         },
         "x_axis": { "type": "string" },
         "y_axis": { "type": "string" },
-        "data": { "$ref": "#/$defs/figure_data" },
         "emphasis": {
           "type": "array",
-          "items": { "type": "string" },
-          "description": "強調する要素・数値"
+          "items": { "type": "string" }
         },
-        "palette": { "type": "string" },
-        "ref_page": {
-          "type": "string",
-          "description": "参考資料のどのページに近い見せ方か"
-        },
+        "ref_page": { "type": "string" },
         "note_for_author": {
           "type": "string",
-          "description": "pptx の枠に埋め込まれる、作図する人への指示"
-        }
-      }
-    },
-
-    "figure_data": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "file": { "type": "string" },
-        "sheet": { "type": "string" },
-        "range": { "type": "string" },
-        "assumptions": {
-          "type": "string",
-          "description": "計算前提。為替レートや按分方法など"
+          "description": "作図する人への注意。やってはいけないことを書く"
         }
       }
     }

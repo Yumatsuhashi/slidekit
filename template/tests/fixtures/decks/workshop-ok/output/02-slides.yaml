@@ -1,0 +1,67 @@
+# input/notes.md から /deck-split で割った結果。
+#
+# ★このフィクスチャは「型から意図的に外れている」ことに意味がある。
+#   - stage は資料の見出しをそのまま使っている（決められた型に合わせていない）
+#   - 「ハマったところ」が2枚目に来ている（全体像より先）
+#   - map_recall も出典も無い
+#   - 結論が最後
+#   これで make validate が通ることが、柔軟化が効いている証明になる。
+#
+# スライド番号は書かない。並び順が番号（YAML では `no` が真偽値になる）。
+deck:
+  title: "コンテナ入門"
+  audience: "社内エンジニア。Docker は使っているが仕組みは知らない"
+  takeaway: "レイヤの順番を意識するとビルドが速くなる"
+  aspect: "16:9"
+  source_doc: input/notes.md
+
+slides:
+  - stage: 何の話か
+    title: "Docker をなんとなく使っている状態から抜け出したい"
+    key_message: "業務で使い始めたので仕組みを調べた"
+    body:
+      - "コンテナを業務で使い始めた"
+      - "「なんとなく使えている」から抜け出したかった"
+
+  - stage: ハマったところ
+    title: "ビルドのたびに5分待っていた"
+    key_message: "COPY . . を先に書いていたのが原因だった"
+    body:
+      - "イメージをビルドするたびに全部やり直しになる"
+      - "毎回5分待っていた"
+    image:
+      path: input/figures/vm-vs-container.png
+      position: right
+      caption: "VM とコンテナの違い"
+
+  - stage: 仕組み
+    title: "コンテナは OS を持たない"
+    key_message: "ホストのカーネルを共有し、名前空間で見える範囲を区切っている"
+    body:
+      - "VM と違って OS を乗せない"
+      - "名前空間で見える範囲を区切っているだけ"
+
+  - stage: 仕組み
+    title: "イメージはレイヤの積み重ね"
+    key_message: "各行が1レイヤになり、変わっていないレイヤは再利用される"
+    body:
+      - "Dockerfile の各行が1レイヤになる"
+      - "変わっていないレイヤはキャッシュから再利用される"
+    image:
+      path: input/figures/layers.png
+      position: right
+      caption: "レイヤの積み重ね"
+
+  - stage: 直したこと
+    title: "依存の定義だけ先に COPY した"
+    key_message: "ビルドが5分から20秒になった"
+    body:
+      - "依存の定義ファイルだけ先に COPY する"
+      - "その後にソースを COPY する"
+      - "5分 → 20秒"
+
+  - stage: まとめ
+    title: "変わりにくいものを先に置く"
+    key_message: "レイヤの順番を意識するだけで速くなる"
+    body:
+      - "変わりにくいものを先に、変わりやすいものを後に"

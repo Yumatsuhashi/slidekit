@@ -1,68 +1,97 @@
 # slidekit
 
-**自分の頭の中を口頭で渡して、続きの論理構成を一緒に練って、技術の説明資料を作る**ための Claude Code フレームワーク。
+**自分が学んだことを勉強会でシェアするスライドを、詰めから作成まで手伝うフレームワーク。**
 
-スライド作りで一番重いのは作図ではなく「何をどの順で言うか」を決めるところです。slidekit はそこを対話で固め、固まった論理を `02-slides.yaml` という単一の正に落として、そこから構成案・pptx・レビュー指摘を機械生成します。
+内容を決めるのはあなたです。Claude の仕事は4つだけ。
+
+1. 前提となる**聴衆のレベルを質問する**
+2. **論理チェック** — つながり・抜け漏れ・飛躍・説明不足 → 掲載内容を**提案**する
+3. **分割** — 論理をスライド1枚ずつに落とし込む
+4. **文言のチェック・作成**
+
+構成を決めたり、内容を足したりするのは Claude の仕事ではありません。
+
+## 人が触るのは2箇所だけ
+
+| 場所 | 何を書くか |
+|---|---|
+| `instructions/` | 指示・フォーマット・出力形式・注意点・最終チェック・設定 |
+| `decks/<名前>/input/` | 資料本体と画像 |
+
+### `instructions/` はあなたのもの
+
+**Claude は読むだけで、書き換えません。**
 
 ```
-口頭のダンプ
-   │
-   ├─ /deck-brief      4フェーズのインタビュー        → brief/
-   ├─ /deck-outline    続きを2案 → 合意               → brief/02-outline.md
-   ├─ /deck-research   RQ を選ばせて並列調査（任意）   → research/
-   │
-   └─ /deck-structure  ここで機械可読になる           → output/02-slides.yaml ★
-                            │
-                            ├─ /deck-figure   作図指示
-                            ├─ /deck-design   見た目
-                            ├─ /deck-build    生成      → output/deck.pptx
-                            └─ /deck-review   レビュー  → output/04-review.md
+instructions/
+├── 01-reference.md       参照してほしい資料
+├── 02-format.md          書式の指示 ＋ 機械が読む yaml ブロック
+├── 03-output.md          出力してほしい内容の形式
+├── 04-design-notes.md    デザインの注意点
+└── 05-final-check.md     出力前に確認してほしいこと
 ```
+
+`05-final-check.md` に書いた項目は、`/deck-build` が**1つずつ確認して結果を返します**。
+
+```
+✅ タイトルとサブタイトルの形式が全ページで統一されているか
+   全6枚が title のみで、サブタイトルは使っていません
+
+❌ 外部から引いた数値に出典が入っているか
+   スライド5の「5分 → 20秒」に出典がありません
+
+❓ すべてのタイトルが言いたいことが伝わる一文になっているか
+   判断がつきません。「伝わる」の基準が指示書に書かれていないため、
+   文末が言い切りかどうかだけ見ました
+```
+
+**判断がつかないものは ❓ で正直に返します。** 分かったふりをしません。
 
 ## 使い方
 
-### 1. 一度だけ
+### 一度だけ
 
 ```bash
 git clone https://github.com/Yumatsuhashi/slidekit.git ~/tools/slidekit
 ```
 
-### 2. プロジェクトごとに注入する
+### プロジェクトごとに注入する
 
 ```bash
-mkdir ~/work/技術説明資料 && cd ~/work/技術説明資料 && git init
+mkdir ~/work/勉強会 && cd ~/work/勉強会 && git init
 bash ~/tools/slidekit/scripts/init.sh
 
 python3 -m venv .venv
-.venv/bin/pip install -r container/requirements.txt
+.venv/bin/pip install -r requirements.txt
 make test PY=.venv/bin/python
 ```
 
-`decks/` と `references/` の中身には触らないので、フレームワークを更新したら
-`update.sh` を叩けば追従できます。
+`instructions/` `decks/` `references/` の中身には触らないので、
+フレームワークを更新したら `update.sh` を叩けば追従できます。
 
-### 3. Claude Code で作る
+### 資料を置いて作る
 
 ```
 claude
 > /deck-new 社内勉強会
 
-  → 「technical / lt / consulting どれ？」「聞き手は？」を対話で決める
+  → decks/20260727-社内勉強会/ ができる
 
-> /deck-brief      ★ここが本体
-    A: 好きなだけ話す（順番も構造も気にしない）  → 00-raw.md に無加工で保存
-    B: 型に当てはめて「埋まった／空いた」を返される
-    C: 空いたところを3問ずつ聞かれる
-    D: 合意 → 01-brief.md, 02-outline.md
+# 資料を置く（ここが本題）
+  input/notes.md       スライドに載せたい内容
+  input/figures/       載せたい画像
 
-> /deck-outline    ★続きを2案出してくる。選ぶ／直す → decisions.md に理由が残る
-> /deck-structure  02-slides.yaml と 01-structure.md（＝スライド論理）
-> /deck-figure     ホワイトボード写真を見て図の指摘、作図指示に落とす
-> /deck-build      deck.pptx を生成
-> /deck-review     修正すべきポイントを 04-review.md に
+# 資料の中にこう書くと、その位置のスライドに画像が入る
+  ![](figures/vm-vs-container.png)
+
+> /deck-brief    資料を読んで、聴衆のレベルを質問される
+> /deck-check    論理を見て提案される（従わなくてよい）
+> /deck-split    スライド1枚ずつに割られる
+> /deck-write    文言の提案（元の文は消さない）
+> /deck-build    最終チェック → deck.pptx
 ```
 
-`/deck-all` で通しでも回せます。対話が要るところだけ止まります。
+`/deck-all` で通しでも回せます。**全ステップで止まります。**
 
 ### コンテナで配る
 
@@ -75,59 +104,66 @@ podman run -it --rm \
   -v "$PWD:/work" \
   -v "$HOME/.claude:/root/.claude" \
   slidekit
-# → コンテナ内で claude
 ```
 
 **認証だけは受け取る方ご自身のものが必要です**（`~/.claude` をマウントするか
 `ANTHROPIC_API_KEY`）。イメージは約 870MB（Python + Node + Claude Code）。
 
-## 設計の中心にあるもの: profile
+## 話の型を押し付けません
 
-「出典を必ず付けろ」「タイトルは結論を言い切れ」——これらはコンサル提案資料のルールであって、技術説明資料のルールではありません。slidekit はこの手のルールをツールに一切埋め込まず、`profiles/*.yaml` に外だししています。
+`stage` は資料の見出しをそのまま使います。**決められた段はありません。**
 
-**同じ `02-slides.yaml` でも `deck.profile` を変えると検証結果が変わります。**
+結論が最後でも、失敗談が最初でも、同じ見出しが何度出てきても `make validate` は
+通ります。自分の頭の流れのまま書けます。
 
-| profile | 同一 YAML に対する `make validate` の結果 |
+`make validate` が弾くのは**「pptx を生成できない」か「あなたが `rules` で弾くと
+決めた数値」だけ**です。
+
+```yaml
+# instructions/02-format.md
+rules:
+  required_fields: [title, key_message]   # 無ければ ERROR
+  max_bullets: 4                          # 超えたら ERROR
+  title_max_chars: 40                     # 超えたら ERROR
+```
+
+型に沿っているかを見たいときは `/deck-check` を使います。**提案するだけです。**
+
+## Claude が作文していないかを確かめられます
+
+`output/` に2つの Markdown が出ます。
+
+| ファイル | 誰が書くか |
 |---|---|
-| `technical` | 指摘 0 件 |
-| `consulting` | ERROR 43 件（`subtitle` `facts` `logic` `source` `notes` が必須、結論スライド不在） |
+| `00-dump.md` | **Python**。`02-slides.yaml` をそのまま写したもの。作文ゼロ |
+| `01-structure.md` | **Claude**。`instructions/03-output.md` の形式で書いた読み物 |
 
-| profile | 用途 | 状態 |
-|---|---|---|
-| `technical` | 技術説明資料。全体像→詳細。前提環境の明示が必須 | **作り込み済み** |
-| `lt` | 勉強会・LT。失敗談から入る5分の型 | 骨組みのみ・未検証 |
-| `consulting` | コンサル提案。サマリー先出し＋SCQA。出典必須 | 移植のみ・未検証 |
-
-自分の型は `profiles/_schema.yaml` を見れば追加できます。`extends` で既存の型を
-継承して一部だけ変えることもできます。詳しくは `template/docs/profiles.md`。
+`01` を読んで「この文、私が書いた？」と思ったら `00` と見比べれば分かります。
 
 ## 品質ゲート
 
 ```bash
-make validate   DECK=<名前>   # profile に照らして検証
-make structure  DECK=<名前>   # 01-structure.md を生成
-make deck-build DECK=<名前>   # deck.pptx を生成
-make deck-lint  DECK=<名前>   # 生成物の規約違反を検出
+make validate   DECK=<名前>   # 生成できる形か ＋ rules の数値
+make dump       DECK=<名前>   # 00-dump.md（照合用）
+make deck-build DECK=<名前>   # deck.pptx
+make deck-lint  DECK=<名前>   # 生成物を読み戻して検査
 make test / make lint
 ```
 
-`deck-lint` は生成した pptx を読み戻して、部品が全ページで同じ座標にあるか、
-フォントと文字サイズが規定どおりか、図の枠が差し替えられたかを見ます。
+`deck-lint` は生成した pptx を読み戻して、ページ部品が全ページで同じ座標にあるか、
+フォントと文字サイズが指定どおりか、画像が入っているかを見ます。
 **PowerPoint で手直しして崩れた場合もここで検出されます。**
 
-## 決めてあること（設計判断）
+## 決めてあること
 
-- **図は生成しない。** pptx には枠と作図指示だけを置き、人が PowerPoint で
-  差し替えます。Mermaid はレンダリングに Chromium が要りイメージが太るうえ、
-  貼った画像は PowerPoint で編集できないため採用していません
-- **LibreOffice は同梱しない。** よって Claude が生成後の見た目を画像で確認する
-  ことはできません。レビューは `lint_deck.py` の機械チェックと YAML の論理
-  チェックで担保し、最終的な見た目はユーザーが PowerPoint で確認します。
-  お手本は PNG で置いてもらえば Claude が直接見られます
-- **メイリオ UI は Windows フォント。** pptx にフォント名を書き込むこと自体は
-  正しく、Windows の PowerPoint では正しく表示されます。macOS では代替表示です
-- **スライド番号は持たない。** `slides[]` の並び順が番号です（YAML では `no` が
-  真偽値として解釈されるという事情もあります）
+- **画像は資料の `![](figures/x.png)` から拾って実際に埋め込む。**
+  ファイルが無ければ枠にフォールバックして警告。**生成は止まらない**
+- **LibreOffice は同梱しない。** よって Claude は pptx の見た目を画像で確認
+  できません。お手本は PNG で `references/` に置いてもらえば直接見られます
+- **メイリオ UI は Windows フォント。** Windows の PowerPoint では正しく表示され、
+  macOS では代替表示になります。`instructions/02-format.md` で変えられます
+- **スライド番号は持たない。** `slides[]` の並び順が番号です
+  （YAML では `no` が真偽値として解釈されるという事情もあります）
 - **本文が入らないときフォントを縮めない。** `min_pt` を下回る文字は生成時に
   持ち上げられます。削るかスライドを分けます
 
@@ -136,16 +172,16 @@ make test / make lint
 ```
 slidekit/
 ├── template/            ★init.sh が利用者のプロジェクトへコピーする中身
-│   ├── .claude/           commands 10 / skills 7 / agents 3
-│   ├── profiles/          デッキの型
-│   ├── docs/              仕様書7本
-│   ├── tools/             Python（validate / structure / build / lint）
-│   ├── tests/             pytest 178 件
-│   ├── references/        お手本・スライドマスターの置き場
+│   ├── instructions/      ★人が書く指示書の雛形
+│   ├── .claude/           commands 13 / skills 10 / agents 3
+│   ├── tools/             Python（validate / dump / build / lint）
+│   ├── tests/             pytest 186 件
+│   ├── docs/              仕組みの説明
+│   ├── references/        お手本の置き場
 │   └── Makefile           品質ゲートの唯一の定義
 ├── scripts/{init.sh,update.sh}
 ├── container/           配布イメージ（Claude Code 同梱）
-├── examples/            E2E で通したサンプル（deck.pptx 入り）
+├── examples/            通した結果のサンプル（deck.pptx 入り）
 └── .claude/skills/steering/   slidekit 自体を開発するときに使う
 ```
 
@@ -154,12 +190,9 @@ slidekit/
 
 ## まだ無いもの
 
-- **既存スライドの改修モード** — 既存 pptx を読んで `02-slides.yaml` に逆変換する
-  機能。`gaps` フィールドだけ用意してあります
-- **`references/master.pptx` によるレイアウト継承** — いまは design token から
-  ゼロ生成します。master からは座標を読み取って token に書き写す運用です
-- **`lt` と `consulting` の E2E 検証** — 同梱していますが実際のデッキで
-  通していません
+- **既存 pptx の読み込み** — 既存スライドを直す用途には未対応です
+- **`references/master.pptx` によるレイアウト継承** — 座標は `02-format.md` に
+  書き写す運用です
 
 ## ライセンス
 

@@ -1,8 +1,11 @@
 """`.claude/` に置いた資産が壊れていないことの検証。
 
 skills / commands / agents は Markdown なのでテストが無いと壊れても気づけない。
-frontmatter の書式ミス、参照ファイルの欠落、profile 名の食い違いは
+frontmatter の書式ミス、参照ファイルの欠落、存在しない make ターゲットの呼び出しは
 実行時まで分からず、しかも実行時には「なんとなく動かない」としか見えない。
+
+`TestInstructions` と `TestProfileRemoved` は設計の番人。指示書が人の持ち物で
+あること、廃止した profile 機構が復活していないことを守る。
 """
 
 from __future__ import annotations
@@ -18,28 +21,38 @@ CLAUDE_DIR = ROOT / ".claude"
 SKILLS_DIR = CLAUDE_DIR / "skills"
 COMMANDS_DIR = CLAUDE_DIR / "commands"
 AGENTS_DIR = CLAUDE_DIR / "agents"
-PROFILES_DIR = ROOT / "profiles"
+INSTRUCTIONS_DIR = ROOT / "instructions"
 
 EXPECTED_SKILLS = {
+    # 中核（あなたの4項目に対応する）
     "deck-brief",
+    "deck-check",
+    "deck-split",
+    "deck-write",
+    "deck-build",
+    # 任意（必要になったときだけ使う）
     "deck-logic",
     "deck-research",
     "deck-figure",
     "deck-design",
-    "deck-build",
     "deck-review",
 }
 EXPECTED_COMMANDS = {
+    # 中核
     "deck-new",
     "deck-brief",
+    "deck-check",
+    "deck-split",
+    "deck-write",
+    "deck-build",
+    "deck-all",
+    # 任意
     "deck-outline",
     "deck-research",
-    "deck-structure",
     "deck-figure",
     "deck-design",
-    "deck-build",
     "deck-review",
-    "deck-all",
+    "deck-structure",
 }
 EXPECTED_AGENTS = {"research-agent", "logic-reviewer", "design-reviewer"}
 
@@ -156,10 +169,10 @@ class TestAgents:
         [p for p in agent_files() if p.stem.endswith("reviewer")],
         ids=lambda p: p.stem,
     )
-    def test_レビュー軸をprofileから取ると書いてある(self, path):
-        # 軸をエージェントにハードコードすると profile 機構が骨抜きになる
+    def test_レビュー軸を指示書から取ると書いてある(self, path):
+        # 軸をエージェントにハードコードすると、人が観点を変えられなくなる
         _, body = split_frontmatter(path)
-        assert "review_axes" in body
+        assert "instructions/" in body
         assert "ハードコード" in body or "自分で軸を決めない" in body
 
     @pytest.mark.parametrize(
@@ -183,24 +196,72 @@ class TestSettings:
             assert f"Skill({name})" in allowed, f"Skill({name}) が許可リストに無い"
 
 
-class TestCrossReferences:
-    def test_ドキュメントが実在するprofileだけを挙げている(self):
-        """スキルやコマンドが書いた profile 名が profiles/ にあるか。"""
-        known = {p.stem for p in PROFILES_DIR.glob("*.yaml")} - {"_schema"}
-        mentioned = set()
+class TestInstructions:
+    """人が書く指示書。ここが制御面なので、雛形が揃っていることを守る。"""
 
-        for path in [*skill_files(), *command_files(), *agent_files()]:
+    EXPECTED = {
+        "README",
+        "01-reference",
+        "02-format",
+        "03-output",
+        "04-design-notes",
+        "05-final-check",
+    }
+
+    def test_雛形が揃っている(self):
+        assert {p.stem for p in INSTRUCTIONS_DIR.glob("*.md")} == self.EXPECTED
+
+    def test_設定のyamlブロックがある(self):
+        from tools.tokens import extract_yaml_block
+
+        text = (INSTRUCTIONS_DIR / "02-format.md").read_text(encoding="utf-8")
+        parsed, error = extract_yaml_block(text)
+        assert error is None
+        assert parsed is not None
+        for key in ("font", "rules", "colors", "layout"):
+            assert key in parsed, f"{key} が yaml ブロックに無い"
+
+    def test_書き換えないと明記されている(self):
+        # Claude が指示書を書き換えたら制御面が成立しない。
+        # 実行時の振る舞いはテストできないので、明記されていることを守る。
+        text = (INSTRUCTIONS_DIR / "README.md").read_text(encoding="utf-8")
+        assert "書き換えません" in text or "書き換えない" in text
+
+    def test_スキルにも書き換え禁止が書かれている(self):
+        offenders = []
+        for path in [*skill_files(), *command_files()]:
             text = path.read_text(encoding="utf-8")
-            for candidate in ("technical", "consulting", "lt"):
-                if f"`{candidate}`" in text:
-                    mentioned.add(candidate)
-                    assert candidate in known, (
-                        f"{path} が未定義の profile {candidate} を挙げている"
-                    )
+            if "instructions/" not in text:
+                continue
+            if "書き換え" in text or "読むだけ" in text or "人のもの" in text:
+                continue
+            offenders.append(path.name)
+        # 指示書に触れる全てが禁止を明記する必要はないが、
+        # 書き込む側（design / build / write）は必ず明記していること
+        for name in ("deck-design.md", "deck-build.md", "deck-write.md"):
+            assert name not in offenders, f"{name} に書き換え禁止の記述が無い"
 
-        # 3つとも同梱しているので、どれも言及されていないのは書き漏れを疑う
-        assert mentioned == {"technical", "consulting", "lt"}
 
+class TestProfileRemoved:
+    """profile 機構は廃止した。復活させないための番人。"""
+
+    def test_profilesディレクトリが無い(self):
+        assert not (ROOT / "profiles").exists()
+
+    def test_profileモジュールが無い(self):
+        assert not (ROOT / "tools" / "profile.py").exists()
+
+    def test_design_tokensが無い(self):
+        assert not (ROOT / "references" / "design-tokens.yaml").exists()
+
+    def test_スキーマがprofileキーを受け付けない(self):
+        schema = json.loads(
+            (ROOT / "tools" / "schema" / "slides.schema.json").read_text(encoding="utf-8")
+        )
+        assert "profile" not in schema["$defs"]["deck"]["properties"]
+
+
+class TestCrossReferences:
     def test_注入先のCLAUDE_mdがある(self):
         assert (ROOT / "CLAUDE.md").is_file()
 
@@ -212,20 +273,19 @@ class TestCrossReferences:
             "deliverable-spec",
             "design-checklist",
             "reference-assets",
-            "profiles",
         }
         assert {p.stem for p in (ROOT / "docs").glob("*.md")} == expected
 
     def test_ドキュメントが実在するファイルを指している(self):
         """docs や skills が挙げたリポジトリ内のパスが実在するか。
 
-        references/ は対象外。master.pptx や design-tokens.yaml は利用者が
-        用意するもので、テンプレートには同梱しないのが正しい。
+        references/ は対象外。master.pptx やお手本は利用者が用意するもので、
+        テンプレートには同梱しないのが正しい。
         """
         import re
 
         # `tools/schema/slides.schema.json` のようなバッククォート内のパス
-        pattern = re.compile(r"`((?:tools|profiles|docs)/[\w./-]+)`")
+        pattern = re.compile(r"`((?:tools|docs|instructions)/[\w./-]+)`")
         targets = [*(ROOT / "docs").glob("*.md"), *skill_files(), *command_files()]
 
         missing = []

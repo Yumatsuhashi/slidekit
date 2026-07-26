@@ -1,64 +1,73 @@
 ---
-description: 参考資料のお手本に色・フォント・座標を寄せ、design-tokens.yaml を書く
+description: 見た目の設定を見て、直す箇所を提案する（任意。直すのは人）
 ---
 
-`Skill('deck-design')` を読み込んで、見た目を整えます。
+`Skill('deck-design')` を読み込みます。
 
 対象デッキ: $ARGUMENTS
 
-## ステップ1: お手本を見る
+## このコマンドの立場
 
-- `references/exemplar/` の PNG を **Read で見る**
-- `references/master.pptx` があれば `python-pptx` で座標を読む（読み方は
-  `Skill('deck-design')` の guide.md 参照）
+**設定は書き換えません。提案するだけです。**
 
-お手本が置かれていなければ、そう言って既定値のまま進む。
-**無いものをあるかのように扱わない。**
+フォント・色・座標は `instructions/02-format.md` の yaml ブロックにあります。
+あそこはあなたのものなので、Claude は読むだけです。
 
-## ステップ2: design-tokens.yaml を書く
+## ステップ1: いまの設定を見せる
 
-`references/design-tokens.yaml` にフォント・色・座標を書く。
+`instructions/02-format.md` の yaml ブロックを読み、実際に使われている値を示す。
+ブロックが無ければ既定値が使われていることを伝える。
 
-優先順位は `DEFAULT_TOKENS` < profile の `tokens` < このファイル。
-ここに書けば必ず勝つ。
+## ステップ2: お手本と見比べる
 
-**座標はスライドごとに変えられない。** 全ページで同じ位置に同じ部品があることが
-資料が整って見える理由なので、そういう設計にしてある。
+`references/exemplar/` に PNG があれば **Read で見る**。無ければ「お手本が
+置かれていません」と言う。**無いものをあるかのように扱わない。**
 
-## ステップ3: 03-design.md を書く
-
-`output/03-design.md` に共通ルールとスライドごとの作図指示をまとめる。
-雛形は `Skill('deck-design')` の guide.md 末尾。
-
-## ステップ4: 生成して検査する
+`references/master.pptx` があれば座標を読み取る。
 
 ```bash
-make deck-build DECK=<デッキ名>
-make deck-lint  DECK=<デッキ名>
+python - <<'PY'
+from pptx import Presentation
+p = Presentation("references/master.pptx")
+print(f"{p.slide_width.cm:.2f} x {p.slide_height.cm:.2f} cm")
+for layout in p.slide_masters[0].slide_layouts:
+    print(f"\n[{layout.name}]")
+    for ph in layout.placeholders:
+        print(f"  {ph.placeholder_format.type} "
+              f"({ph.left.cm:.2f}, {ph.top.cm:.2f}) "
+              f"{ph.width.cm:.2f}x{ph.height.cm:.2f}")
+PY
 ```
 
-token を変えたら期待値も変わるので、**両方走らせる。** 片方だけでは検証にならない。
+**レイアウト継承は未実装です。** 読み取った座標は人が `02-format.md` に
+書き写す運用になります。
 
-## ステップ5: 目視を依頼する
+## ステップ3: 提案する
 
 ```
-references/design-tokens.yaml を更新して再生成しました。
+instructions/02-format.md の layout をこう変えるとお手本に近づきます。
 
-私は pptx の見た目を画像で確認できないので、開いて確かめてください:
-- 余白が詰まりすぎていないか
-- 本文がはみ出していないか
-- 図の枠の大きさが足りているか
+  title.y:  1.6  →  2.1     お手本はタイトルが少し下にあります
+  margin_left: 2.0 → 2.5    お手本の左余白のほうが広いです
 
-ずれていたら design-tokens.yaml の layout を調整します。
+該当箇所はこの yaml ブロックです:
+
+  layout:
+    margin_left: 2.0     ← ここ
+    title: { y: 1.6, h: 1.9 }   ← ここ
+
+直したら make deck-build と make deck-lint を両方走らせてください。
+片方だけでは検証になりません（設定を変えると lint の期待値も変わるので）。
 ```
 
-`tasklist.md` の `/deck-design` を `[x]` に。
+## ステップ4: 目視を依頼する
+
+私は pptx の見た目を画像で確認できません。開いて確かめてもらう必要があります。
 
 ## 完了条件
 
+- [ ] いまの設定値を示した
 - [ ] お手本を見た（無ければ無いと言った）
-- [ ] `references/design-tokens.yaml` がある
-- [ ] `output/03-design.md` がある
-- [ ] `make deck-build` と `make deck-lint` を両方走らせた
-- [ ] `deck-lint` の ERROR が 0
+- [ ] 変更箇所を「どのキーをどう変えるか」で提案した
+- [ ] **`instructions/` を書き換えていない**
 - [ ] 目視確認を依頼した

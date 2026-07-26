@@ -15,7 +15,7 @@ help: ## このヘルプを表示する
 venv: ## 開発用の venv を作る
 	python3 -m venv .venv
 	.venv/bin/pip install --quiet --upgrade pip
-	.venv/bin/pip install --quiet -r template/container/requirements.txt
+	.venv/bin/pip install --quiet -r template/requirements.txt
 	@echo "できました。make test で確認してください。"
 
 test: ## template/ のテストを実行する
@@ -35,7 +35,7 @@ try: ## /tmp に注入して動くところまで確認する
 	rm -rf /tmp/slidekit-try && mkdir -p /tmp/slidekit-try
 	cd /tmp/slidekit-try && git init -q
 	bash scripts/init.sh /tmp/slidekit-try < /dev/null
-	cp -R template/tests/fixtures/decks/technical-ok /tmp/slidekit-try/decks/20260101-try
+	cp -R template/tests/fixtures/decks/workshop-ok /tmp/slidekit-try/decks/20260101-try
 	cd /tmp/slidekit-try && make validate   DECK=20260101-try PY=$(abspath $(PY))
 	cd /tmp/slidekit-try && make deck-build DECK=20260101-try PY=$(abspath $(PY))
 	cd /tmp/slidekit-try && make deck-lint  DECK=20260101-try PY=$(abspath $(PY))
