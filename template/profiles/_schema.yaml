@@ -1,0 +1,174 @@
+# slidekit profile のスキーマ
+#
+# profile は「デッキの型」です。示唆型タイトル必須・出典必須といったルールは
+# slidekit の芯ではなく profile が持ちます。ここに無いキーは書けません
+# （additionalProperties: false）。新しいルールを足したいときは、まずこのファイルを
+# 拡張してから profile 側に書いてください。
+#
+# 自分の型を追加する手順は docs/profiles.md を参照。
+
+$schema: "https://json-schema.org/draft/2020-12/schema"
+title: slidekit profile
+type: object
+additionalProperties: false
+required: [name, display_name]
+
+# storyline は必須だが、extends で親から継承する場合は自分で書かなくてよい。
+# 「土台 profile を継承して本文量だけ変える」ような派生を書けるようにするため。
+allOf:
+  - if:
+      not:
+        required: [extends]
+    then:
+      required: [storyline]
+
+properties:
+  name:
+    type: string
+    pattern: "^[a-z][a-z0-9_-]*$"
+    description: ファイル名（拡張子なし）と一致させること
+
+  display_name:
+    type: string
+    description: /deck-new の対話で人に見せる名前
+
+  description:
+    type: string
+    description: どんなときに選ぶ型か。/deck-new が選択肢の説明に使う
+
+  extends:
+    type: string
+    description: |
+      継承元の profile 名。指定すると、その profile を土台にして
+      ここで書いたキーだけを上書きする（配列は置換、オブジェクトは浅いマージ）。
+
+  # ── スライドの必須／任意フィールド ────────────────────────────
+  required_fields:
+    type: array
+    items: { type: string }
+    description: |
+      slides[] の各要素に必須のキー。validate_slides.py がこれを見て検証する。
+      title / key_message は実質どの型でも必須だが、明示的に書くこと。
+
+  optional_fields:
+    type: array
+    items: { type: string }
+    description: |
+      書いてもよいキー。ここにも required_fields にも無いキーは
+      validate_slides.py が「未知のフィールド」として警告する。
+
+  # ── タイトルの規則 ──────────────────────────────────────────
+  title_rules:
+    type: object
+    additionalProperties: false
+    properties:
+      assertive_required:
+        type: boolean
+        description: |
+          true にすると、タイトルが「示唆型（結論を言い切る一文）」であることを要求する。
+          consulting では true、technical では false。
+      forbid_taigendome:
+        type: boolean
+        description: |
+          true にすると体言止め（「類似企業比較」のような名詞止め）を禁止する。
+          assertive_required とセットで使うのが普通。
+      max_chars:
+        type: integer
+        minimum: 1
+
+  # ── 本文の規則 ──────────────────────────────────────────────
+  body_rules:
+    type: object
+    additionalProperties: false
+    properties:
+      max_bullets: { type: integer, minimum: 1 }
+      max_lines_per_bullet: { type: integer, minimum: 1 }
+      max_chars_per_bullet: { type: integer, minimum: 1 }
+      code_block_allowed: { type: boolean }
+
+  # ── 話の骨格 ────────────────────────────────────────────────
+  storyline:
+    type: array
+    minItems: 1
+    items: { type: string }
+    description: |
+      話の段。/deck-brief がこのスロットに口頭ダンプをマッピングし、
+      /deck-outline がこれと照合して穴を指摘する。
+
+  storyline_rules:
+    type: object
+    additionalProperties: false
+    properties:
+      map_recall:
+        type: boolean
+        description: |
+          true にすると、地図を渡した後のスライドに「全体像のどこの話か」の再掲
+          （slides[].map_recall）を必須にする。technical の肝。
+          どこから後かは map_stage で決める。
+      map_stage:
+        type: string
+        description: |
+          「地図を渡す段」の storyline 名。この段より後ろの stage を持つスライドに
+          map_recall を要求する。map_recall: true のときは必須。
+      conclusion_first:
+        type: boolean
+        description: |
+          true にすると、結論スライドが前方にあることを要求する。
+          consulting のエグゼクティブサマリー先出しに使う。
+      conclusion_stage:
+        type: string
+        description: |
+          「結論を言い切る段」の storyline 名。conclusion_first: true のときは必須。
+      conclusion_max_slide_no:
+        type: integer
+        minimum: 1
+        default: 3
+        description: 結論スライドが何枚目までに登場すべきか
+
+  # ── 図 ──────────────────────────────────────────────────────
+  figure_map:
+    type: object
+    additionalProperties: { type: string }
+    description: |
+      「主張の型 → 図の型」の対応。/deck-figure が提案に使う。
+      例: { 構造: 構成図, 時系列: シーケンス図 }
+
+  # ── レビュー ────────────────────────────────────────────────
+  review_axes:
+    type: array
+    items: { type: string }
+    minItems: 1
+    description: |
+      logic-reviewer / design-reviewer が採点する軸。
+      エージェント側にハードコードせず、ここから動的に取る。
+
+  # ── 出典 ────────────────────────────────────────────────────
+  evidence:
+    type: object
+    additionalProperties: false
+    properties:
+      required:
+        type: boolean
+        description: |
+          true にすると、facts[] の各要素が research/evidence.yaml の
+          エントリを参照していることを必須にする。consulting の肝。
+      min_confidence:
+        enum: [high, medium, low]
+        description: |
+          これ未満の confidence しか持たない主張を validate が指摘する。
+
+  # ── 見た目の既定値 ──────────────────────────────────────────
+  tokens:
+    type: object
+    additionalProperties: true
+    description: |
+      design-tokens.yaml の既定値。references/design-tokens.yaml が
+      存在すればそちらが上書きする。
+
+  # ── インタビュー ────────────────────────────────────────────
+  interview_focus:
+    type: array
+    items: { type: string }
+    description: |
+      /deck-brief がフェーズC（穴埋め）で優先して聞く項目。
+      「本人が自明だと思って話さないが、聞き手が一番知りたいこと」を書く。

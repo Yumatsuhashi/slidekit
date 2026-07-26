@@ -1,128 +1,97 @@
-# プロジェクトメモリ
+# プロジェクトメモリ — slidekit（開発側）
+
+このリポジトリは **slidekit というスライド作成フレームワークそのものを開発する**ためのものです。
+スライドを作るためのものではありません。スライドを作るときは `template/` を別プロジェクトに注入して使います。
+
+## slidekit とは
+
+「**自分の頭の中を口頭で渡して、続きの論理構成を一緒に練って、技術の説明資料を作る**」道具。
+
+パイプライン: 壁打ち → 調査 → 論理構成 → 作図指示 → pptx → レビュー
+
+設計の重心は `/deck-brief` と `/deck-outline` の対話ループにあります。`/deck-build` や `/deck-review` はその後始末です。ここを取り違えて「pptx を出すツール」として作らないこと。
+
+## 最重要: `.claude/` が2箇所ある
+
+| パス | 用途 | 触るとき |
+|---|---|---|
+| `/.claude/` | **slidekit を開発するとき**に使う。steering スキルのみ | FW開発の作業記録を取るとき |
+| `/template/.claude/` | **注入先プロジェクトで使う**。commands/skills/agents の実体 | 機能を作るとき（ほぼ常にこっち） |
+
+`template/` 配下は「init.sh が利用者のプロジェクトにコピーする payload」です。ここに置いたものが配布物になります。
+
+## ディレクトリ構成
+
+```
+slidekit/
+├── scripts/{init.sh,update.sh}   # プロジェクトへの注入・更新
+├── template/                     # ★配布される payload
+│   ├── .claude/{commands,skills,agents,settings.json}
+│   ├── profiles/                 # デッキの型（technical / lt / consulting）
+│   ├── docs/                     # スライド仕様書
+│   ├── tools/                    # Python
+│   ├── tests/
+│   ├── container/
+│   ├── references/               # お手本・スライドマスター置き場
+│   └── decks/
+├── container/                    # 配布イメージ（Claude Code 同梱）
+├── examples/                     # E2E検証済みサンプル
+├── docs/                         # slidekit 自体の開発ドキュメント
+└── .steering/                    # FW開発の作業記録（gitignore）
+```
 
 ## 技術スタック
 
-- 開発環境: devcontainer
-- Node.js v24.11.0
-- TypeScript 5.x
-- パッケージマネージャー: npm
+- Python 3.12（`python-pptx` / `pyyaml` / `jsonschema` / `openpyxl` / `pypdf`）
+- lint: `ruff` / test: `pytest`
+- コンテナ: **podman**（Docker ではない）
+- Node は配布イメージに Claude Code を入れるためだけに使う
 
-## スペック駆動開発の基本原則
+## 設計上の原則
 
-### 基本フロー
+1. **profile がルールを持つ。芯にルールを埋めない**
+   「出典必須」「示唆型タイトル必須」は consulting のルールであって slidekit のルールではない。
+   検証内容は `profiles/*.yaml` を読んで切り替える。
+   *同じ YAML で `deck.profile` を変えると検証結果が変わる* ——これが機構が効いている証明。
 
-1. **ドキュメント作成**: 永続ドキュメント(`docs/`)で「何を作るか」を定義
-2. **作業計画**: ステアリングファイル(`.steering/`)で「今回何をするか」を計画
-3. **実装**: tasklist.mdに従って実装し、進捗を随時更新
-4. **検証**: テストと動作確認
-5. **更新**: 必要に応じてドキュメント更新
+2. **`02-slides.yaml` が単一の正**
+   `01-structure.md` も `deck.pptx` も生成物。手で直さない。
 
-### 重要なルール
+3. **図は生成しない**
+   pptx には枠と作図指示を置き、人が PowerPoint で差し替える。
+   ネイティブ図形生成も Mermaid も入れない（決定済み・蒸し返さないこと）。
 
-#### ドキュメント作成時
+4. **合意前に `output/` を書かない**
+   対話コマンドは合意してから初めてファイルを作る。
 
-**1ファイルずつ作成し、必ずユーザーの承認を得てから次に進む**
+5. **品質ゲートのコマンド名は Makefile に集約する**
+   `tasklist.md` テンプレート・`/deck-all`・レビューエージェントの3箇所が同じ名前を使う。
+   （元リポジトリはここが3箇所バラバラで壊れていた。同じ轍を踏まない）
 
-承認待ちの際は、明確に伝える:
-```
-「[ドキュメント名]の作成が完了しました。内容を確認してください。
-承認いただけたら次のドキュメントに進みます。」
-```
-
-#### 実装前の確認
-
-新しい実装を始める前に、必ず以下を確認:
-
-1. CLAUDE.mdを読む
-2. 関連する永続ドキュメント(`docs/`)を読む
-3. Grepで既存の類似実装を検索
-4. 既存パターンを理解してから実装開始
-
-#### ステアリングファイル管理
-
-作業ごとに `.steering/[YYYYMMDD]-[タスク名]/` を作成:
-
-- `requirements.md`: 今回の要求内容
-- `design.md`: 実装アプローチ
-- `tasklist.md`: 具体的なタスクリスト
-
-命名規則: `20250115-add-user-profile` 形式
-
-#### ステアリングファイルの管理
-
-**作業計画・実装・検証時は`steering`スキルを使用してください。**
-
-- **作業計画時**: `Skill('steering')`でモード1(ステアリングファイル作成)
-- **実装時**: `Skill('steering')`でモード2(実装とtasklist.md更新管理)
-- **検証時**: `Skill('steering')`でモード3(振り返り)
-
-詳細な手順と更新管理のルールはsteeringスキル内に定義されています。
-
-## ディレクトリ構造
-
-### 永続的ドキュメント(`docs/`)
-
-アプリケーション全体の「何を作るか」「どう作るか」を定義:
-
-#### 下書き・アイデア（`docs/ideas/`）
-- 壁打ち・ブレインストーミングの成果物
-- 技術調査メモ
-- 自由形式（構造化は最小限）
-- `/setup-project`実行時に自動的に読み込まれる
-
-#### 正式版ドキュメント
-- **product-requirements.md** - プロダクト要求定義書
-- **functional-design.md** - 機能設計書
-- **architecture.md** - 技術仕様書
-- **repository-structure.md** - リポジトリ構造定義書
-- **development-guidelines.md** - 開発ガイドライン
-- **glossary.md** - ユビキタス言語定義
-
-### 作業単位のドキュメント(`.steering/`)
-
-特定の開発作業における「今回何をするか」を定義:
-
-- `requirements.md`: 今回の作業の要求内容
-- `design.md`: 変更内容の設計
-- `tasklist.md`: タスクリスト
-
-## 開発プロセス
-
-### 初回セットアップ
-
-1. このテンプレートを使用
-2. `/setup-project` で永続的ドキュメント作成(対話的に6つ作成)
-3. `/add-feature [機能]` で機能実装
-
-### 日常的な使い方
-
-**基本は普通に会話で依頼してください:**
+## 品質ゲート
 
 ```bash
-# ドキュメントの編集
-> PRDに新機能を追加してください
-> architecture.mdのパフォーマンス要件を見直して
-> glossary.mdに新しいドメイン用語を追加
-
-# 機能追加(定型フローはコマンド)
-> /add-feature ユーザープロフィール編集
-
-# 詳細レビュー(詳細なレポートが必要なとき)
-> /review-docs docs/product-requirements.md
+make test                     # pytest
+make lint                     # ruff check tools tests
+make validate DECK=<name>     # slides.yaml の検証
+make deck-build DECK=<name>
+make deck-lint DECK=<name>
+make image                    # podman build
 ```
 
-**ポイント**: スペック駆動開発の詳細を意識する必要はありません。Claude Codeが適切なスキルを判断してロードします。
+## 作業の進め方
 
-## ドキュメント管理の原則
+FW開発の作業計画・進捗記録には `Skill('steering')` を使い、`.steering/[YYYYMMDD]-[タスク名]/` に記録します。
+`tasklist.md` が正式な進捗記録で、TodoWrite は補助です。
 
-### 永続的ドキュメント(`docs/`)
+実装前に必ず確認すること:
+1. この CLAUDE.md
+2. `/Users/yumatsuh/.claude/plans/structured-chasing-snowflake.md`（承認済みの設計計画）
+3. Grep で既存の類似実装を検索し、パターンを踏襲する
 
-- 基本設計を記述
-- 頻繁に更新されない
-- プロジェクト全体の「北極星」
+## 既知の制約（蒸し返さないこと）
 
-### 作業単位のドキュメント(`.steering/`)
-
-- 特定の作業に特化
-- 作業ごとに新規作成
-- 履歴として保持
+- **メイリオ UI は Windows フォント**。pptx にフォント名を書くこと自体は正しく、Windows の PowerPoint では正しく表示される。macOS では代替表示になるがそれで良い
+- **LibreOffice は同梱しない**。よって Claude が生成後の見た目を画像で確認することはできない。レビューは `lint_deck.py` の機械チェックと YAML の論理チェックで担保する
+- **`references/master.pptx` と参考資料は未取得**。`build_pptx.py` は「master なし（tokens からゼロ生成）」経路を先に完成させる
+- `lt` と `consulting` profile は同梱するが E2E 検証はしない

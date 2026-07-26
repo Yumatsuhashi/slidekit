@@ -1,0 +1,202 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://slidekit.local/schema/slides.schema.json",
+  "title": "slidekit 02-slides.yaml",
+  "description": "スライドの論理の単一の正。ここは profile 非依存の共通スキーマで、どのフィールドが必須かは profiles/*.yaml が決める。slides[] には profile 固有のフィールドが載るため additionalProperties は許可し、未知フィールドの検出は validate_slides.py が profile と突き合わせて警告する。",
+  "type": "object",
+  "required": ["deck", "slides"],
+  "additionalProperties": false,
+
+  "properties": {
+    "deck": { "$ref": "#/$defs/deck" },
+    "slides": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/slide" }
+    }
+  },
+
+  "$defs": {
+    "deck": {
+      "type": "object",
+      "required": ["profile", "title"],
+      "additionalProperties": false,
+      "properties": {
+        "profile": {
+          "type": "string",
+          "description": "profiles/<name>.yaml の name。これで検証ルールが決まる"
+        },
+        "title": { "type": "string" },
+        "audience": {
+          "type": "string",
+          "description": "聞き手は誰で、何を知っていて何を知らないか。抽象度がここで決まる"
+        },
+        "takeaway": {
+          "type": "string",
+          "description": "読んだ後に聞き手に持ち帰ってほしいこと"
+        },
+        "aspect": { "enum": ["16:9", "4:3"], "default": "16:9" },
+        "date": { "type": "string" },
+        "subject": {
+          "type": "string",
+          "description": "強調色を当てる主体。consulting で自社/対象企業を指す"
+        },
+        "comparators": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "比較対象。濃紺やグレーで描く"
+        }
+      }
+    },
+
+    "slide": {
+      "type": "object",
+      "required": ["title"],
+      "additionalProperties": true,
+      "description": "スライド番号は slides[] の並び順から導出する。明示的な番号フィールドは持たない（並び順とずれる事故を避けるため。なお YAML では `no` は真偽値として解釈されるのでキー名に使えない）。",
+      "properties": {
+        "stage": {
+          "type": "string",
+          "description": "profile の storyline のどの段か。これがあるので map_recall や結論先出しを機械判定できる"
+        },
+        "section": { "type": "string" },
+        "layout": { "type": "string" },
+
+        "title": { "type": "string", "minLength": 1 },
+        "subtitle": {
+          "type": "string",
+          "description": "タイトル下の1〜2行。根拠・示唆・読み方を補足する"
+        },
+        "key_message": {
+          "type": "string",
+          "description": "このスライドが言いたいこと。1つに絞る"
+        },
+        "prerequisites": {
+          "type": "string",
+          "description": "何を知っている前提で話すか。technical では必須"
+        },
+        "map_recall": {
+          "type": ["string", "null"],
+          "description": "全体像のどこの話か。technical の storyline_rules.map_recall で必須化される"
+        },
+
+        "body": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "そのまま貼れる本文。長さは profile の body_rules が縛る"
+        },
+        "code": { "$ref": "#/$defs/code" },
+
+        "facts": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/fact" }
+        },
+        "logic": { "$ref": "#/$defs/logic" },
+        "figure": { "$ref": "#/$defs/figure" },
+
+        "notes": { "type": "string", "description": "注記" },
+        "source": { "type": "string", "description": "出典" },
+        "gaps": {
+          "type": "string",
+          "description": "既存スライドから補うべき点（改修モード用）"
+        },
+        "status": {
+          "enum": ["draft", "reviewed", "built"],
+          "default": "draft"
+        }
+      }
+    },
+
+    "code": {
+      "type": "object",
+      "required": ["content"],
+      "additionalProperties": false,
+      "properties": {
+        "lang": { "type": "string" },
+        "content": { "type": "string" },
+        "caption": { "type": "string" }
+      }
+    },
+
+    "fact": {
+      "type": "object",
+      "required": ["claim"],
+      "additionalProperties": false,
+      "properties": {
+        "claim": { "type": "string" },
+        "value": { "type": ["string", "number", "null"] },
+        "as_of": {
+          "type": "string",
+          "description": "時点。「2024年3月期」のように書く"
+        },
+        "evidence": {
+          "type": "string",
+          "description": "research/evidence.yaml の id。profile の evidence.required が true なら解決できないと落ちる"
+        }
+      }
+    },
+
+    "logic": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "what": { "type": "string" },
+        "why": { "type": "string" },
+        "how": { "type": "string" }
+      }
+    },
+
+    "figure": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "description": "図そのものは生成しない。pptx には枠と作図指示だけが入り、人が PowerPoint で差し替える",
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "profile の figure_map の値（構成図・シーケンス図・横棒グラフ など）"
+        },
+        "intent": {
+          "type": "string",
+          "description": "この図で何を見せたいのか。作図指示の中核"
+        },
+        "elements": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "図に登場する要素（ノード名・系列名）"
+        },
+        "x_axis": { "type": "string" },
+        "y_axis": { "type": "string" },
+        "data": { "$ref": "#/$defs/figure_data" },
+        "emphasis": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "強調する要素・数値"
+        },
+        "palette": { "type": "string" },
+        "ref_page": {
+          "type": "string",
+          "description": "参考資料のどのページに近い見せ方か"
+        },
+        "note_for_author": {
+          "type": "string",
+          "description": "pptx の枠に埋め込まれる、作図する人への指示"
+        }
+      }
+    },
+
+    "figure_data": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "file": { "type": "string" },
+        "sheet": { "type": "string" },
+        "range": { "type": "string" },
+        "assumptions": {
+          "type": "string",
+          "description": "計算前提。為替レートや按分方法など"
+        }
+      }
+    }
+  }
+}
