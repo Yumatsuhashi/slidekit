@@ -1,0 +1,36 @@
+# slidekit の配布イメージ。
+#
+# 受け取った人が podman run して claude を叩けば始められる状態にする。
+# そのため Claude Code（Node）も同梱する。
+#
+# LibreOffice は入れない。入れれば pptx を画像化して見た目を確認できるが、
+# イメージが 1.5GB 級になるうえ、Meiryo UI が Linux に無いので代替フォントでの
+# 表示になり、確認としての価値が薄い。見た目の確認は利用者が PowerPoint で行う。
+#
+#   podman build -t slidekit -f container/Containerfile .
+#   podman run -it --rm -v "$PWD:/work:Z" -v "$HOME/.claude:/root/.claude:Z" slidekit
+
+FROM docker.io/library/python:3.12-slim
+
+# Node は Claude Code のためだけに入れる
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      git curl ca-certificates make \
+ && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+ && apt-get install -y --no-install-recommends nodejs \
+ && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+RUN npm install -g @anthropic-ai/claude-code && npm cache clean --force
+
+COPY template/container/requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt && rm /tmp/requirements.txt
+
+# 注入元一式をイメージに焼き込む。entrypoint がこれを /work に展開する
+COPY template/ /opt/slidekit/template/
+COPY scripts/  /opt/slidekit/scripts/
+
+COPY container/entrypoint.sh /usr/local/bin/entrypoint
+RUN chmod +x /usr/local/bin/entrypoint /opt/slidekit/scripts/*.sh
+
+WORKDIR /work
+ENTRYPOINT ["entrypoint"]
+CMD ["bash"]

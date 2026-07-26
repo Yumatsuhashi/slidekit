@@ -203,3 +203,36 @@ class TestCrossReferences:
 
     def test_注入先のCLAUDE_mdがある(self):
         assert (ROOT / "CLAUDE.md").is_file()
+
+    def test_仕様書が揃っている(self):
+        expected = {
+            "workflow",
+            "slide-logic-spec",
+            "slide-format-spec",
+            "deliverable-spec",
+            "design-checklist",
+            "reference-assets",
+            "profiles",
+        }
+        assert {p.stem for p in (ROOT / "docs").glob("*.md")} == expected
+
+    def test_ドキュメントが実在するファイルを指している(self):
+        """docs や skills が挙げたリポジトリ内のパスが実在するか。
+
+        references/ は対象外。master.pptx や design-tokens.yaml は利用者が
+        用意するもので、テンプレートには同梱しないのが正しい。
+        """
+        import re
+
+        # `tools/schema/slides.schema.json` のようなバッククォート内のパス
+        pattern = re.compile(r"`((?:tools|profiles|docs)/[\w./-]+)`")
+        targets = [*(ROOT / "docs").glob("*.md"), *skill_files(), *command_files()]
+
+        missing = []
+        for path in targets:
+            for ref in pattern.findall(path.read_text(encoding="utf-8")):
+                if ref.endswith("/"):
+                    continue
+                if not (ROOT / ref).exists():
+                    missing.append(f"{path.relative_to(ROOT)} -> {ref}")
+        assert not missing, "存在しないパスを指しています: " + ", ".join(missing)
